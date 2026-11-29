@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
+### Added
+- **Streaming chat.** Replies appear word by word using llama-server's chat endpoint, so each model's own chat template is used.
+- **Working Stop button.** Stopping really ends generation and keeps the text received so far.
+- **Model switcher in the chat**, with RAM-fit hints and a loading indicator. A model activates automatically when its download finishes.
+- **Automatic engine install (Windows).** AiMitra downloads the official llama.cpp CPU build from GitHub on first use.
+- **Chat history** with search, rename and Markdown export; **regenerate** the last reply; **attach** text or code files to a message.
+- **Run and open code:** Copy, Open in VS Code and Run (Python/JavaScript, with confirmation and timeout) on every code block.
+- Windows installer built by GitHub Actions on version tags, MIT license, security policy, code of conduct, issue and pull request templates.
+
+### Changed
+- CPU and low-RAM tuning: automatic thread count, a smaller context window in low-RAM mode, single processing slot.
+- Idle and minimize auto-unload never run while a reply is being generated; the UI now learns when the model is unloaded.
+- Only one model load can run at a time.
+- README and CONTRIBUTING rewritten to describe what the app really does today.
+- Dependencies updated (sysinfo 0.40, axum 0.8, reqwest 0.12 and others).
+
 ### Fixed
 - Model downloads: replaced dead CodeQwen1.5 / Stable Code URLs (HTTP 401) with verified public repos (Qwen2.5-Coder 1.5B, DeepSeek Coder 1.3B via TheBloke, Phi-3 Mini official q4). Removed third-party proxy mirrors.
 - Downloads now write to `<file>.part`, check HTTP status, byte count, GGUF header and optional SHA-256, and only then rename into place. Failed re-downloads no longer delete an installed model. Stalls time out after 60 s; duplicate downloads are rejected.
