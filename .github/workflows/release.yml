@@ -1,11 +1,14 @@
 name: Release
 
 # Builds the Windows installer and attaches it to a GitHub Release.
-# Start it by pushing a version tag:  git tag v0.2.0 && git push origin v0.2.0
+# Start it by pushing a version tag:   git tag v0.2.0 && git push origin v0.2.0
+# or by pushing a branch named after it: git push origin main:release/v0.2.0
 on:
   push:
     tags:
       - 'v*'
+    branches:
+      - 'release/v*'
 
 permissions:
   contents: write
@@ -16,6 +19,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Work out the version tag
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME#release/}"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v7
         with:
@@ -38,8 +47,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'AiMitra ${{ github.ref_name }}'
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: 'AiMitra ${{ env.RELEASE_TAG }}'
           releaseBody: 'See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for what is new. Download the `.exe` (setup) or `.msi` below, run it, and follow the first-run steps in the README.'
           releaseDraft: false
           prerelease: false
