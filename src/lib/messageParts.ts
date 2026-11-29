@@ -1,6 +1,40 @@
 export type MessagePart =
   | { type: 'text'; text: string }
-  | { type: 'code'; language: string; code: string; closed: boolean }
+  | { type: 'code'; language: string; code: string; closed: boolean; filename?: string }
+
+const FILE_NAME = /^[A-Za-z0-9_][\w./-]*\.[A-Za-z0-9]{1,5}$/
+
+function cleanName(token: string): string | undefined {
+  const value = token.replace(/^(?:title|file|filename|name)=/i, '').replace(/^["'`]|["'`]$/g, '')
+  return FILE_NAME.test(value) && !value.includes('..') ? value : undefined
+}
+
+/** ```html index.html  or  ```python title="app.py" */
+function filenameFromInfo(tokens: string[]): string | undefined {
+  for (const token of tokens) {
+    const name = cleanName(token)
+    if (name) return name
+  }
+  return undefined
+}
+
+/** A first line such as  <!-- index.html -->,  // File: Main.java  or  # app.py */
+function filenameFromFirstLine(code: string): string | undefined {
+  const first = code.split('\n', 1)[0]
+  const match = /^\s*(?:\/\/|#|<!--|\/\*)\s*(?:file(?:name)?:\s*)?(\S+?)\s*(?:-->|\*\/)?\s*$/i.exec(first)
+  return match ? cleanName(match[1]) : undefined
+}
+
+function lastLine(text: string): string {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  return lines[lines.length - 1] ?? ''
+}
+
+/** A line right before the code block such as  **index.html**,  `app.py`  or  ### style.css: */
+function filenameFromLine(line: string): string | undefined {
+  const match = /^(?:#+\s*|\*\*|`|File:\s*)?(\S+?)(?:\*\*|`)?:?$/i.exec(line)
+  return match ? cleanName(match[1]) : undefined
+}
 
 /**
  * Splits a model reply into plain text and fenced code blocks (```lang ... ```).
@@ -17,11 +51,15 @@ export function parseMessageParts(content: string): MessagePart[] {
     if (match.index > last) {
       parts.push({ type: 'text', text: content.slice(last, match.index) })
     }
+    const info = match[1].trim().split(/\s+/)
+    const code = match[2].replace(/\n$/, '')
+    const filename = filenameFromInfo(info.slice(1)) ?? filenameFromFirstLine(code) ?? filenameFromLine(lastLine(content.slice(last, match.index)))
     parts.push({
       type: 'code',
-      language: match[1].trim().split(/\s+/)[0].toLowerCase(),
-      code: match[2].replace(/\n$/, ''),
+      language: info[0].toLowerCase(),
+      code,
       closed: match[3] === '```',
+      ...(filename ? { filename } : {}),
     })
     last = match.index + match[0].length
   }
