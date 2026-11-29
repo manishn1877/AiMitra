@@ -1,0 +1,63 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  buildPrompt,
+  conversationToMarkdown,
+  filterConversations,
+  ramFit,
+  safeFileName,
+} from './chatTools'
+import type { Conversation } from './chatStore'
+
+const conversation: Conversation = {
+  id: '1',
+  title: 'Sort a list',
+  createdAt: 0,
+  updatedAt: 0,
+  messages: [
+    { id: 'a', role: 'user', content: 'How do I sort in Python?', timestamp: 0 },
+    { id: 'b', role: 'assistant', content: 'Use `sorted(x)`.', timestamp: 0 },
+  ],
+}
+
+test('the question comes before attached files', () => {
+  const prompt = buildPrompt('Fix this', [
+    { name: 'a.py', content: 'print(1)', truncated: false, sizeBytes: 8 },
+  ])
+  assert.ok(prompt.startsWith('Fix this'))
+  assert.ok(prompt.includes('Attached file `a.py`:\n```\nprint(1)\n```'))
+})
+
+test('the fence grows when the file itself contains fences', () => {
+  const prompt = buildPrompt('Explain', [
+    { name: 'r.md', content: '```js\nx\n```', truncated: true, sizeBytes: 11 },
+  ])
+  assert.ok(prompt.includes('````\n```js'))
+  assert.ok(prompt.includes('(shortened)'))
+})
+
+test('chats are found by title or by message text', () => {
+  assert.equal(filterConversations([conversation], 'sort').length, 1)
+  assert.equal(filterConversations([conversation], 'SORTED').length, 1)
+  assert.equal(filterConversations([conversation], 'rust').length, 0)
+  assert.equal(filterConversations([conversation], '  ').length, 1)
+})
+
+test('a chat exports as markdown', () => {
+  const md = conversationToMarkdown(conversation)
+  assert.ok(md.startsWith('# Sort a list'))
+  assert.ok(md.includes('## You\n\nHow do I sort in Python?'))
+  assert.ok(md.includes('## AiMitra\n\nUse `sorted(x)`.'))
+})
+
+test('export file names are safe', () => {
+  assert.equal(safeFileName('Fix: C:\\temp\\a?.py'), 'fix-c-temp-a-py.md')
+  assert.equal(safeFileName('???'), 'chat.md')
+})
+
+test('RAM fit labels', () => {
+  assert.equal(ramFit(8, 3), 'good')
+  assert.equal(ramFit(4, 3), 'tight')
+  assert.equal(ramFit(2, 3), 'too-big')
+  assert.equal(ramFit(0, 3), 'unknown')
+})
