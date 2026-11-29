@@ -8,7 +8,7 @@ export interface AttachedFile {
 }
 
 /** A code fence that is longer than any run of backticks inside `content`. */
-function fenceFor(content: string): string {
+export function fenceFor(content: string): string {
   const longest = (content.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0)
   return '`'.repeat(Math.max(3, longest + 1))
 }
@@ -59,4 +59,31 @@ export function ramFit(totalRamGB: number, requiredGB: number): RamFit {
   if (requiredGB <= totalRamGB * 0.6) return 'good'
   if (requiredGB <= totalRamGB * 0.85) return 'tight'
   return 'too-big'
+}
+
+export interface RunOutput {
+  stdout: string
+  stderr: string
+  exit_code: number | null
+  timed_out: boolean
+}
+
+/** Turns a run result into a chat message the user (and the model) can read. */
+export function formatRunOutput(language: string, result: RunOutput): string {
+  const parts: string[] = []
+  if (result.stdout.trim()) parts.push(result.stdout.trimEnd())
+  if (result.stderr.trim()) parts.push(result.stderr.trimEnd())
+  const body = parts.join('\n') || '(no output)'
+  const status = result.timed_out
+    ? 'stopped after the time limit'
+    : `exit code ${result.exit_code ?? 'unknown'}`
+  const fence = fenceFor(body)
+  return `**Output** (${language}, ${status})\n${fence}text\n${body}\n${fence}`
+}
+
+/** True when the program waits for typed input, which only works in a real terminal window. */
+export function needsKeyboard(language: string, code: string): boolean {
+  const lang = language.trim().toLowerCase()
+  if (lang === 'python' || lang === 'py' || lang === 'python3') return /(^|[^\w.])input\s*\(/.test(code)
+  return /\breadline\b|\bprompt\s*\(|process\.stdin/.test(code)
 }

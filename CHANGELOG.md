@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Terminal button** on Python and JavaScript code blocks: runs the code in its own console window (Windows), so programs that ask for typed input, such as a calculator, work.
+- **After each reply** options under the message box: *Open in VS Code* and *Run code*. Both are off by default; turning on *Run code* asks for confirmation. The output is posted into the chat, and programs that need keyboard input open in a terminal window instead.
+
+### Added
 - Two clear copy buttons: **Copy code** inside every code block (code only) and **Copy reply** under each message (the whole text: explanation and code). Both show "Copied" or "Copy failed".
 
 ## [0.2.0] - 2026-11-29

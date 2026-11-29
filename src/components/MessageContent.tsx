@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { ExternalLink, Loader2, Play } from 'lucide-react'
+import { ExternalLink, Loader2, Play, Terminal } from 'lucide-react'
 import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
 import { CopyButton } from './CopyButton'
 
@@ -41,6 +41,16 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
     }
   }
 
+  const runInTerminal = async () => {
+    setError(null)
+    setNotice(null)
+    try {
+      setNotice(await invoke<string>('run_in_terminal', { language, code }))
+    } catch (err) {
+      setError(String(err))
+    }
+  }
+
   const openInEditor = async () => {
     setError(null)
     setNotice(null)
@@ -64,6 +74,17 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
             <ExternalLink className="h-3.5 w-3.5" />
             VS Code
           </button>
+          {runnable && (
+            <button
+              type="button"
+              onClick={runInTerminal}
+              className={buttonClass}
+              title="Run in a separate terminal window (works with programs that ask for input)"
+            >
+              <Terminal className="h-3.5 w-3.5" />
+              Terminal
+            </button>
+          )}
           {runnable && (
             <button
               type="button"
