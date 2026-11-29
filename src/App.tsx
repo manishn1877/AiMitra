@@ -33,8 +33,8 @@ export function App() {
         invoke<{ model: string; theme: string }>('get_settings'),
       ])
       setDownloadedModels(models)
-      // A saved preference does not mean llama-server is running.
-      setCurrentModel('')
+      // A saved preference does not mean llama-server is running; ask the backend.
+      setCurrentModel((await invoke<string | null>('get_active_model')) ?? '')
       setTheme(settings.theme as 'light' | 'dark' | 'system')
       const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
       applyTheme(settings.theme as 'light' | 'dark' | 'system', systemTheme)
@@ -77,7 +77,12 @@ export function App() {
           refreshDownloadedModels()
         }
       })
+      // The backend unloads the model on idle, on minimize, or if llama-server dies.
+      const unlistenUnloaded = await listen('model:unloaded', () => {
+        setCurrentModel('')
+      })
       return () => {
+        unlistenUnloaded()
         unlistenStarted()
         unlistenProgress()
         unlistenError()
