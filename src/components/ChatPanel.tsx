@@ -1,18 +1,45 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Send, X, Copy, Bot, User, Zap } from 'lucide-react'
+import { Send, X, Copy, Bot, User, Zap, Paperclip, RefreshCw, Loader2, AlertTriangle } from 'lucide-react'
+import { invoke } from '@tauri-apps/api/core'
+import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { cn } from '../lib/utils'
-import { useChat } from '../hooks/useChat'
+import { useChat, type ChatTurn } from '../hooks/useChat'
 import { useChatStore, type ChatMessage } from '../lib/chatStore'
 import { MessageContent } from './MessageContent'
+import { buildPrompt, ramFit, type AttachedFile } from '../lib/chatTools'
+import type { ModelInfo } from '../lib/models'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
 
-export function ChatPanel() {
+const MAX_ATTACHMENTS = 3
+
+interface ChatPanelProps {
+  /** Models that are downloaded and can be switched to. */
+  models: ModelInfo[]
+  currentModel: string
+  /** Id of the model that is being loaded right now, if any. */
+  loadingModel: string | null
+  onModelChange: (modelId: string) => void
+  onOpenModels: () => void
+  totalRamGB: number
+}
+
+export function ChatPanel({
+  models,
+  currentModel,
+  loadingModel,
+  onModelChange,
+  onOpenModels,
+  totalRamGB,
+}: ChatPanelProps) {
   const messages = useChatStore(
     (s) => s.conversations.find((c) => c.id === s.activeId)?.messages ?? EMPTY_MESSAGES,
   )
   const addMessage = useChatStore((s) => s.addMessage)
+  const dropLastAssistant = useChatStore((s) => s.dropLastAssistant)
   const [input, setInput] = useState('')
+  const [attachments, setAttachments] = useState<AttachedFile[]>([])
+  const [attachError, setAttachError] = useState<string | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { send, stop, isGenerating, streamingText: currentResponse, error } = useChat()
@@ -25,21 +52,10 @@ export function ChatPanel() {
     scrollToBottom()
   }, [messages, currentResponse, scrollToBottom])
 
-  const handleSubmit = async (e: React.SyntheticEvent) => {
-    e.preventDefault()
-    if (!input.trim() || isGenerating) return
+  const modelReady = Boolean(currentModel) && !loadingModel
 
-    const prompt = input.trim()
-    // The whole conversation goes to the backend, which applies the model's chat template
-    // and trims the oldest messages to fit the context window.
-    const history = messages.map((m) => ({ role: m.role, content: m.content }))
-    const conversationId = addMessage(useChatStore.getState().activeId, {
-      role: 'user',
-      content: prompt,
-    })
-    setInput('')
-
-    const result = await send([...history, { role: 'user', content: prompt }])
+  const runReply = async (conversationId: string, turns: ChatTurn[]) => {
+    const result = await send(turns)
     if (result && result.text.trim()) {
       addMessage(conversationId, {
         role: 'assistant',
@@ -53,8 +69,55 @@ export function ChatPanel() {
     }
   }
 
+  const handleSubmit = async (e: React.SyntheticEvent) => {
+    e.preventDefault()
+    if (!input.trim() || isGenerating || !modelReady) return
+
+    const prompt = buildPrompt(input, attachments)
+    // The whole conversation goes to the backend, which applies the model's chat template
+    // and trims the oldest messages to fit the context window.
+    const history = messages.map((m) => ({ role: m.role, content: m.content }))
+    const conversationId = addMessage(useChatStore.getState().activeId, {
+      role: 'user',
+      content: prompt,
+    })
+    setInput('')
+    setAttachments([])
+    setAttachError(null)
+
+    await runReply(conversationId, [...history, { role: 'user', content: prompt }])
+  }
+
+  const handleRegenerate = async () => {
+    if (isGenerating || !modelReady) return
+    const { conversations, activeId } = useChatStore.getState()
+    const conversation = conversations.find((c) => c.id === activeId)
+    if (!conversation) return
+    const last = conversation.messages[conversation.messages.length - 1]
+    if (last?.role !== 'assistant') return
+    const turns = conversation.messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content }))
+    dropLastAssistant(conversation.id)
+    await runReply(conversation.id, turns)
+  }
+
   const handleStop = () => {
     stop()
+  }
+
+  const handleAttach = async () => {
+    setAttachError(null)
+    if (attachments.length >= MAX_ATTACHMENTS) {
+      setAttachError(`You can attach up to ${MAX_ATTACHMENTS} files per message.`)
+      return
+    }
+    try {
+      const path = await openFileDialog({ multiple: false, directory: false })
+      if (typeof path !== 'string') return
+      const file = await invoke<AttachedFile>('read_text_file', { path })
+      setAttachments((current) => [...current, file])
+    } catch (err) {
+      setAttachError(String(err))
+    }
   }
 
   const copyToClipboard = (text: string) => {
@@ -91,7 +154,7 @@ export function ChatPanel() {
           </div>
         )}
 
-        {messages.map((message) => (
+        {messages.map((message, index) => (
           <div key={message.id} className={cn('flex gap-3', message.role === 'user' && 'flex-row-reverse')}>
             <div
               className={cn(
@@ -124,6 +187,16 @@ export function ChatPanel() {
                       >
                         <Copy className="w-4 h-4" />
                       </button>
+                      {index === messages.length - 1 && !isGenerating && modelReady && (
+                        <button
+                          onClick={handleRegenerate}
+                          className="btn-ghost p-1.5 hover:bg-slate-200 dark:hover:bg-slate-700"
+                          title="Regenerate response"
+                          aria-label="Regenerate response"
+                        >
+                          <RefreshCw className="w-4 h-4" />
+                        </button>
+                      )}
                       {message.timing && (
                         <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
                           <Zap className="w-3 h-3" />
@@ -167,12 +240,54 @@ export function ChatPanel() {
 
       {/* Input Area */}
       <form onSubmit={handleSubmit} className="border-t border-slate-200 dark:border-slate-700 p-4">
+        {models.length === 0 && !loadingModel && (
+          <div className="mb-3 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+            <AlertTriangle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+            <span>No model yet.</span>
+            <button type="button" onClick={onOpenModels} className="font-medium underline">
+              Download a small model
+            </button>
+            <span>to start chatting. It activates automatically.</span>
+          </div>
+        )}
+
+        {attachments.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2">
+            {attachments.map((file, i) => (
+              <span
+                key={`${file.name}-${i}`}
+                className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                title={file.truncated ? 'Only the first part of this file is sent' : undefined}
+              >
+                <Paperclip className="h-3 w-3" aria-hidden="true" />
+                {file.name}
+                {file.truncated && ' (shortened)'}
+                <button
+                  type="button"
+                  onClick={() => setAttachments((cur) => cur.filter((_, idx) => idx !== i))}
+                  aria-label={`Remove ${file.name}`}
+                  className="ml-1 text-slate-400 hover:text-red-600"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {attachError && <p className="mb-2 text-xs text-red-600 dark:text-red-400">{attachError}</p>}
+
         <div className="flex gap-2">
           <textarea
             ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask me to write, explain, or debug code..."
+            placeholder={
+              loadingModel
+                ? 'Loading the model…'
+                : currentModel
+                  ? 'Ask me to write, explain, or debug code...'
+                  : 'Pick or download a model to start...'
+            }
             className="flex-1 input resize-none min-h-[56px] max-h-48 font-mono text-sm"
             rows={1}
             disabled={isGenerating}
@@ -190,13 +305,57 @@ export function ChatPanel() {
                 <span className="hidden sm:inline">Stop</span>
               </button>
             ) : (
-              <button type="submit" disabled={!input.trim()} className="btn-primary">
+              <button type="submit" disabled={!input.trim() || !modelReady} className="btn-primary">
                 <Send className="w-4 h-4" />
                 <span className="hidden sm:inline">Send</span>
               </button>
             )}
           </div>
         </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleAttach}
+            disabled={isGenerating}
+            className="btn-ghost px-2 py-1 text-xs"
+            title="Attach a text or code file"
+          >
+            <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Attach file</span>
+          </button>
+
+          <div className="ml-auto flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            {loadingModel && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+            <label htmlFor="chat-model" className="sr-only">
+              Model
+            </label>
+            <select
+              id="chat-model"
+              value={currentModel}
+              disabled={isGenerating || Boolean(loadingModel)}
+              onChange={(e) => {
+                if (e.target.value === '__more') onOpenModels()
+                else if (e.target.value) onModelChange(e.target.value)
+              }}
+              className="max-w-[16rem] rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              {!currentModel && <option value="">No model active</option>}
+              {models.map((m) => {
+                const fit = ramFit(totalRamGB, m.ramRequiredGB)
+                const hint = fit === 'too-big' ? ' – may not fit in RAM' : fit === 'tight' ? ' – tight on RAM' : ''
+                return (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                    {hint}
+                  </option>
+                )
+              })}
+              <option value="__more">Get more models…</option>
+            </select>
+          </div>
+        </div>
+
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 text-center">
           Press <kbd className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded text-slate-700 dark:text-slate-300">Enter</kbd> to send, <kbd className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded text-slate-700 dark:text-slate-300">Shift+Enter</kbd> for new line
         </p>

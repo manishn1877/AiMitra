@@ -38,6 +38,9 @@ interface ChatState {
   selectChat: (id: string) => void
   deleteChat: (id: string) => void
   clearAll: () => void
+  renameChat: (id: string, title: string) => void
+  /** Removes the last message if it is from the assistant (used by Regenerate). */
+  dropLastAssistant: (conversationId: string) => void
   /** Adds a message and returns the id of the conversation it went into. */
   addMessage: (
     conversationId: string | null,
@@ -64,6 +67,26 @@ export const useChatStore = create<ChatState>()(
         })),
 
       clearAll: () => set({ conversations: [], activeId: null }),
+
+      renameChat: (id, title) => {
+        const clean = title.replace(/\s+/g, ' ').trim()
+        if (!clean) return
+        set((state) => ({
+          conversations: state.conversations.map((c) =>
+            c.id === id ? { ...c, title: clean.slice(0, 80) } : c,
+          ),
+        }))
+      },
+
+      dropLastAssistant: (conversationId) =>
+        set((state) => ({
+          conversations: state.conversations.map((c) => {
+            const last = c.messages[c.messages.length - 1]
+            return c.id === conversationId && last?.role === 'assistant'
+              ? { ...c, messages: c.messages.slice(0, -1) }
+              : c
+          }),
+        })),
 
       addMessage: (conversationId, message) => {
         const now = Date.now()
