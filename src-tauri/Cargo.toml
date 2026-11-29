@@ -1,8 +1,10 @@
 [package]
 name = "aimitra"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Local AI Assistant"
+description = "A private, CPU-only AI coding assistant that runs on your own computer"
+license = "MIT"
+repository = "https://github.com/manishn1877/AiMitra"
 authors = ["AiMitra Team"]
 
 [build-dependencies]

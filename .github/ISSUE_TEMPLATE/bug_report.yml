@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did you see instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: AiMitra version
+  - type: input
+    id: system
+    attributes:
+      label: Windows version, CPU and RAM
+      placeholder: Windows 11, Intel i5, 8 GB RAM
+  - type: input
+    id: model
+    attributes:
+      label: Model you were using

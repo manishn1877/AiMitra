@@ -1,261 +1,115 @@
-# AiMitra 🤖
+<div align="center">
 
-**Your Local AI Code Assistant** — Runs entirely on your machine. No cloud, no API keys, complete privacy.
+# AiMitra
 
-![AiMitra Screenshot](docs/screenshot.png)
+**A private AI coding assistant that runs on your own computer — CPU only, no GPU, no account, no cloud.**
 
-## Features
+[![CI](https://github.com/manishn1877/AiMitra/actions/workflows/ci.yml/badge.svg)](https://github.com/manishn1877/AiMitra/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows-0078D6.svg)](https://github.com/manishn1877/AiMitra/releases)
 
-- 🔒 **100% Local** — Your code never leaves your machine
-- 💰 **Zero Cost** — No API keys, no subscriptions, no usage limits
-- 🇮🇳 **Built for India** — Optimized for entry-level laptops (8GB RAM, no GPU)
-- ⚡ **Fast** — Quantized models via llama.cpp, CPU-optimized
-- 🎨 **Custom Branded** — Your own desktop app, not a web wrapper
-- 🧩 **Extensive Plugin Support** — Built-in plugins with PonyTail integration
-- 🛠️ **Developer Tools** — Slash commands, skills, and IDE integration
+[Download](https://github.com/manishn1877/AiMitra/releases/latest) · [Quick start](#quick-start) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-## Supported Models (Optimized for 8GB RAM)
+</div>
 
-| Model | Size | RAM Needed | Best For | Tags |
-|-------|------|------------|----------|------|
-| **Qwen2.5 Coder 1.5B** | 1.1 GB | ~3 GB | General coding, fast responses | code, fast, low-ram |
-| **DeepSeek Coder 1.3B** | 0.9 GB | ~2.5 GB | Code completion, infilling | code, infilling, low-ram |
-| **Phi-3 Mini 4K** | 2.3 GB | ~4 GB | Reasoning, explanations, chat | reasoning, chat, general |
-| **CodeLlama 7B** | 4.0 GB | ~7 GB | General purpose coding | code, general |
-| **Mistral 7B** | 4.0 GB | ~7 GB | Reasoning, chat | reasoning, chat |
-| **Gemma 2 9B** | 5.5 GB | ~10 GB | Open-ended tasks | general, reasoning |
-| **Qwen2.5 Coder** | 7.0 GB | ~12 GB | Advanced code generation | code, advanced |
-| **Open Hermes 7B** | 4.0 GB | ~7 GB | Conversational AI | chat, general |
-| **WizardCoder** | 3.5 GB | ~6 GB | Code writing | code, writing |
-| **StarCoder2 3B** | 2.0 GB | ~4 GB | Code completion | code, completion |
-| **Yi Coder 1.5B** | 1.2 GB | ~3 GB | Lightweight coding | code, light |
-| **Arcore 7B** | 4.0 GB | ~7 GB | Creative coding | creative, code |
-| **Mini Starcoder2** | 1.5 GB | ~3 GB | Fast completions | fast, code |
-| **DeepSeek V2 Lite** | 2.0 GB | ~4 GB | Budget-friendly | budget, code |
+AiMitra is a desktop chat app for coding help, in the spirit of Cursor or ChatGPT, but everything runs on
+your own machine. It is built for small laptops: 4–8 GB of RAM, no graphics card, limited disk space.
+Your code and questions never leave your computer.
 
-All models use **Q4_K_M quantization** — best quality/speed tradeoff for CPU inference.
+## Why AiMitra
 
-## Quick Start
+- **Private by design.** Prompts and code stay on your PC. The only downloads are the models and the engine, when you ask for them.
+- **Made for small computers.** Small quantized coding models, automatic CPU thread settings, a smaller memory window in low-RAM mode, and automatic unloading when you are idle or minimize the window.
+- **Zero setup for the engine.** On first use AiMitra downloads the official CPU build of [llama.cpp](https://github.com/ggml-org/llama.cpp) for you.
+- **Feels like a chat app.** Live streaming replies, a Stop button, regenerate, saved chat history with search, rename and Markdown export.
+- **Made for coding.** Every code block has **Copy**, **Open in VS Code** and **Run** (Python and JavaScript, with a one-time confirmation and a timeout). Attach source files to a question.
+- **Switch models in the chat.** Pick any downloaded model from the list under the message box. A model you download is activated automatically.
+- **Open API.** A local server on `127.0.0.1` for tools that speak the OpenAI completions format.
 
-### Prerequisites
+## Quick start
 
-- **Node.js 20+** and **npm/pnpm/yarn**
-- **Rust 1.75+** (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`)
-- **Python 3.8+** (for some scripts)
-- **Windows 10/11**, macOS 12+, or Linux
+### Use the installer (Windows 10/11)
 
-### Development
+1. Download the latest installer from [**Releases**](https://github.com/manishn1877/AiMitra/releases/latest) and run it.
+2. Open AiMitra → **Models** → download a model (start with *Qwen2.5 Coder 1.5B*).
+3. When the download finishes the model activates itself. On the first activation AiMitra also downloads the llama.cpp engine.
+4. Ask a coding question in **Chat**.
+
+> Windows may show a SmartScreen warning because the installer is not code-signed yet. Choose **More info → Run anyway** if you trust the download.
+
+### Models
+
+| Model | Download | RAM needed | Good for |
+|---|---|---|---|
+| Qwen2.5 Coder 1.5B | 1.1 GB | about 3 GB | Everyday coding, fast replies |
+| DeepSeek Coder 1.3B | 0.9 GB | about 2.5 GB | Very small machines, code completion |
+| Phi-3 Mini 4K | 2.4 GB | about 4 GB | Explanations and general chat |
+
+All models are `Q4_K_M`-class quantizations in GGUF format, downloaded from public Hugging Face repositories, and checked (file header, size, optional SHA-256) before they are used. The app marks models that may not fit in your RAM.
+
+### Run from source
+
+You need [Node.js 22](https://nodejs.org), [Rust](https://rustup.rs) and the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
 
 ```bash
-# Clone and install
-cd aimitra
+git clone https://github.com/manishn1877/AiMitra.git
+cd AiMitra
 npm install
-
-# Start dev server (frontend + Tauri)
-npm run tauri:dev
+npm run tauri:dev      # development
+npm run tauri:build    # installer in src-tauri/target/release/bundle/
 ```
 
-### Build Installer
+On Windows the engine installs itself. On macOS and Linux install `llama-server` (part of llama.cpp) with your package manager and make sure it is on your `PATH`.
+
+## How it works
+
+```
+React + TypeScript UI  ⇄  Tauri (Rust)  ⇄  llama-server (llama.cpp, CPU)  ⇄  GGUF model
+```
+
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS, zustand (chat history is saved in the app).
+- **Backend:** Rust with Tauri v2. It downloads and validates models, starts and stops `llama-server`, and streams replies to the UI.
+- **Engine:** `llama-server` from llama.cpp, started on port `settings.port + 1`.
+
+## Local API
+
+While AiMitra is running, a local server (default `http://127.0.0.1:11434`) offers:
 
 ```bash
-# Build production installer (Windows: .exe, macOS: .dmg, Linux: .AppImage/.deb)
-npm run tauri:build
-```
-
-Output: `src-tauri/target/release/bundle/`
-
-### Download Models Manually
-
-```bash
-# Download recommended models to ./models/
-npm run download:models
-```
-
-Or download from the **Models** tab in the app.
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────┐
-│           Tauri Desktop App                 │
-│  ┌─────────────────┐  ┌─────────────────┐  │
-│  │  React Frontend │  │  Rust Backend   │  │
-│  │  (TypeScript)   │◄─►│  (Commands)     │  │
-│  └────────┬────────┘  └────────┬────────┘  │
-│           │                    │           │
-│           ▼                    ▼           │
-│  ┌─────────────────────────────────────┐  │
-│  │         llama.cpp Server            │  │
-│  │    (llama-server sidecar binary)    │  │
-│  │    - Quantized GGUF models          │  │
-│  │    - OpenAI-compatible API          │  │
-│  └─────────────────────────────────────┘  │
-└─────────────────────────────────────────────┘
-```
-
-- **Frontend**: React 18 + TypeScript + Vite + Tailwind CSS
-- **Backend**: Rust + Tauri 2 + Axum (local API server)
-- **Inference**: llama.cpp (`llama-server`) as embedded sidecar
-- **Communication**: Tauri IPC + HTTP/WebSocket for streaming
-
-## Project Structure
-
-```
-aimitra/
-├── src/                    # Frontend (React + TypeScript)
-│   ├── components/         # UI components
-│   │   ├── ChatPanel.tsx   # Main chat interface
-│   │   ├── ModelSelector.tsx # Model management
-│   │   ├── SettingsPanel.tsx # All settings
-│   │   └── StatusBar.tsx   # System stats
-│   ├── hooks/              # Custom React hooks
-│   ├── lib/                # Utilities, model registry
-│   └── App.tsx             # Main app shell
-├── src-tauri/              # Rust backend
-│   ├── src/main.rs         # Tauri commands, model mgmt, API server
-│   ├── src/protocol/       # Protocol conversion (OpenAI/Anthropic/Responses)
-│   ├── Cargo.toml          # Rust dependencies
-│   └── build.rs            # Build configuration
-├── scripts/                # Utility scripts
-│   └── download-models.ts  # Model download helper
-├── models/                 # GGUF models (gitignored)
-├── skills/                 # Skill definitions
-├── plugins/                # Plugin definitions
-├── eval/                   # Evaluation datasets
-├── tauri.conf.json         # Tauri config
-└── package.json
-```
-
-## Available Plugins
-
-| Plugin | Status | Description |
-|--------|--------|-------------|
-| shell | ✅ Built-in | Execute shell commands |
-| fs | ✅ Built-in | File system operations |
-| dialog | ✅ Built-in | File dialogs |
-| opener | ✅ Built-in | Open URLs/files with default app |
-| process | ✅ Built-in | Process management |
-| os | ✅ Built-in | OS information |
-| clipboard | ✅ Built-in | Clipboard access |
-| notification | ✅ Built-in | Desktop notifications |
-| updater | ✅ Built-in | Auto-updates |
-| ponytail | ✅ Built-in | Enhanced plugin support |
-
-## Developer Tools
-
-### Slash Commands
-- `/review` - Code review suggestions
-- `/commit` - Git commit message generation
-- `/compact` - Context compression
-- `/cost` - Token usage tracking
-- `/doctor` - System diagnostics
-- `/tasks` - Task management
-
-### Skills System
-Skills allow custom workflows. Find them in the `skills/` directory.
-
-### IDE Integration
-Configure VSCode extension to connect to AiMitra's local API at `http://localhost:11434`.
-
-## Configuration
-
-Settings are stored in:
-- **Windows**: `%APPDATA%\aimitra\settings.json`
-- **macOS**: `~/Library/Application Support/aimitra/settings.json`
-- **Linux**: `~/.config/aimitra/settings.json`
-
-Key settings:
-- Model parameters (temperature, top-p, context length)
-- System performance (threads, GPU layers, batch size)
-- UI preferences (theme, auto-scroll)
-- Local API server (port, enable/disable)
-
-## Local API Server
-
-When enabled (default: port 11434), AiMitra exposes an **OpenAI-compatible API**:
-
-```bash
-# Test with curl
-curl http://localhost:11434/v1/completions \
+curl http://127.0.0.1:11434/health
+curl http://127.0.0.1:11434/v1/models
+curl http://127.0.0.1:11434/v1/completions \
   -H "Content-Type: application/json" \
   -d '{"prompt": "Write a Python hello world", "max_tokens": 100}'
-
-# List models
-curl http://localhost:11434/v1/models
 ```
 
-Works with:
-- **Continue.dev** (VS Code extension) — Set "Local LLM" provider
-- **CodeGPT** — Custom endpoint
-- Any OpenAI-compatible client
+It only listens on your own computer.
 
-## Building llama.cpp (for development)
+## Settings
 
-```bash
-git clone https://github.com/ggerganov/llama.cpp
-cd llama.cpp
-mkdir build && cd build
-cmake .. -DLLAMA_BUILD_SERVER=ON
-cmake --build . --config Release -j$(nproc)
-# Copy llama-server to PATH or ./src-tauri/resources/
-```
-
-Pre-built binaries: https://github.com/ggerganov/llama.cpp/releases
-
-## Distribution
-
-### Windows (NSIS Installer)
-- Creates `AiMitra Setup 0.1.0.exe`
-- Installs to `%LOCALAPPDATA%\Programs\AiMitra`
-- Adds Start Menu shortcut
-- Auto-detects WebView2, downloads if needed
-
-### macOS (DMG)
-- Universal binary (Intel + Apple Silicon)
-- Notarization ready (add Apple Developer cert)
-
-### Linux (AppImage + DEB)
-- Runs on Ubuntu 20.04+, Fedora 35+, Arch, etc.
-- Requires `libwebkit2gtk-4.1`, `libssl3`
+Settings are stored per user: `%APPDATA%\aimitra\` on Windows, `~/Library/Application Support/aimitra/` on macOS, `~/.config/aimitra/` on Linux. Options include temperature, context length, CPU threads, low-RAM mode, idle auto-unload, theme (light, dark, system) and the API port.
 
 ## Roadmap
 
-- [x] Protocol Conversion Layer
-- [x] MCP Server Integration
-- [x] Extended Model Registry (15+ models)
-- [x] Slash Commands
-- [x] IDE Bridge
-- [x] Agent Tools
-- [ ] Codebase indexing — Local RAG for your projects
-- [ ] Inline completions — VS Code extension with ghost text
-- [ ] Indic language support — Hindi/Tamil/Telugu code comments
-- [ ] Team sharing — Encrypted model sync via LAN
+- [x] Streaming chat with a working Stop button
+- [x] Chat history, search, rename and export
+- [x] Run and open code from the chat
+- [x] Automatic engine install (Windows)
+- [ ] Code-signed Windows installer
+- [ ] Smaller 0.5B model option
+- [ ] macOS and Linux installers
+- [ ] Project-wide context (index a folder)
+- [ ] VS Code extension for inline completions
+
+Ideas and votes are welcome in [Issues](https://github.com/manishn1877/AiMitra/issues).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and how to contribute.
-
-## Changelog
-
-See [CHANGELOG.md](CHANGELOG.md) for release history.
+Contributions of every size are welcome, from typo fixes to new features. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md) and look for issues labelled `good first issue`.
+Please read the [Code of Conduct](CODE_OF_CONDUCT.md). Security problems: see [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT License — Free for personal and commercial use.
-
-## Acknowledgments
-
-- [llama.cpp](https://github.com/ggerganov/llama.cpp) — Incredible CPU inference
-- [Tauri](https://tauri.app/) — Tiny, secure desktop apps
-- [Qwen](https://github.com/QwenLM/CodeQwen), [DeepSeek](https://github.com/deepseek-ai), [Microsoft Phi-3](https://github.com/microsoft/phi-3) — Open models
-
----
-
-## Contributors
-
-- **Claude Code** - Architecture patterns, tool system, MCP, skills, plugins
-- **Manish Gowda** - Project founder & primary developer
-
-**Made with ❤️ for Indian developers who value privacy and freedom.**
-
-[GitHub Stars](https://github.com/manishn1877/AiMitra/stargazers) | [Issues](https://github.com/manishn1877/AiMitra/issues) | [Download](https://github.com/manishn1877/AiMitra/releases)
+[MIT](LICENSE). AiMitra uses [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) and downloads models that carry their own licenses; check each model's page before commercial use.

@@ -8,6 +8,7 @@ import { ModelSelector } from './components/ModelSelector'
 import { SettingsPanel } from './components/SettingsPanel'
 import { StatusBar } from './components/StatusBar'
 import { ChatHistory } from './components/ChatHistory'
+import { EngineBanner, type EngineProgress, type EngineState } from './components/EngineBanner'
 
 type View = 'chat' | 'models' | 'settings'
 
@@ -18,6 +19,11 @@ export function App() {
   const loadingModelRef = useRef<string | null>(null)
   const [loadingModel, setLoadingModel] = useState<string | null>(null)
   const [totalRamGB, setTotalRamGB] = useState(0)
+  const [engine, setEngine] = useState<EngineState | null>(null)
+  const [engineInstalling, setEngineInstalling] = useState(false)
+  const [engineProgress, setEngineProgress] = useState<EngineProgress | null>(null)
+  const [engineError, setEngineError] = useState<string | null>(null)
+  const engineInstallingRef = useRef(false)
   const [downloadedModels, setDownloadedModels] = useState<string[]>([])
   const [downloadingModel, setDownloadingModel] = useState<string | null>(null)
   const [downloadProgress, setDownloadProgress] = useState(0)
@@ -36,6 +42,9 @@ export function App() {
         invoke<{ model: string; theme: string }>('get_settings'),
       ])
       setDownloadedModels(models)
+      invoke<EngineState>('check_engine')
+        .then(setEngine)
+        .catch(() => setEngine(null))
       invoke<{ ramGb: number }>('get_system_info')
         .then((info) => setTotalRamGB(info.ramGb ?? 0))
         .catch(() => setTotalRamGB(0))
@@ -89,7 +98,11 @@ export function App() {
       const unlistenUnloaded = await listen('model:unloaded', () => {
         setCurrentModel('')
       })
+      const unlistenEngine = await listen('engine:progress', (event) => {
+        setEngineProgress(event.payload as EngineProgress)
+      })
       return () => {
+        unlistenEngine()
         unlistenUnloaded()
         unlistenStarted()
         unlistenProgress()
@@ -132,6 +145,38 @@ export function App() {
     }
   }
 
+  /** Makes sure llama-server exists, downloading it first when needed. */
+  const ensureEngine = async (): Promise<boolean> => {
+    if (engineInstallingRef.current) return false
+    const status = await invoke<EngineState>('check_engine')
+    setEngine(status)
+    if (status.installed) return true
+    if (!status.canAutoInstall) {
+      setEngineError('Install llama-server with your package manager, then restart AiMitra.')
+      return false
+    }
+    engineInstallingRef.current = true
+    setEngineInstalling(true)
+    setEngineError(null)
+    setEngineProgress({ stage: 'looking', progress: 0 })
+    try {
+      await invoke('install_engine')
+      setEngine({ ...status, installed: true })
+      return true
+    } catch (err) {
+      setEngineError(String(err))
+      return false
+    } finally {
+      engineInstallingRef.current = false
+      setEngineInstalling(false)
+      setEngineProgress(null)
+    }
+  }
+
+  const handleInstallEngine = () => {
+    void ensureEngine()
+  }
+
   const handleModelChange = async (modelId: string, options?: { automatic?: boolean }) => {
     if (loadingModelRef.current) return
     loadingModelRef.current = modelId
@@ -139,6 +184,9 @@ export function App() {
     setLoadingModel(modelId)
     setCurrentModel('')
     try {
+      if (!(await ensureEngine())) {
+        throw new Error('The AI engine is not installed. Press "Install engine" and try again.')
+      }
       await invoke('load_model', { modelId })
       setCurrentModel(modelId)
 
@@ -263,6 +311,13 @@ export function App() {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col overflow-hidden">
+        <EngineBanner
+          engine={engine}
+          progress={engineProgress}
+          installing={engineInstalling}
+          error={engineError}
+          onInstall={handleInstallEngine}
+        />
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Stay mounted so the draft and any running reply survive switching pages. */}
           <div className={cn('flex-1 min-h-0 flex-col overflow-hidden', view === 'chat' ? 'flex' : 'hidden')}>

@@ -779,8 +779,9 @@ async fn load_model(
     // Start llama.cpp server process
     let (tx, _rx) = mpsc::unbounded_channel::<String>();
 
-    let llama_bin =
-        find_llama_binary().ok_or("llama-server not found. Build llama.cpp or install Ollama.")?;
+    let llama_bin = find_llama_binary(Some(&engine_dir(&state_arc.models_dir))).ok_or(
+        "The AI engine (llama-server) is not installed yet. Use \"Install engine\" in AiMitra, or put llama-server on your PATH.",
+    )?;
 
     let context = effective_context(
         settings.context_length,
@@ -1416,7 +1417,277 @@ async fn read_text_file(path: String) -> Result<AttachedFile, String> {
 // Helpers
 // ============================================================================
 
-fn find_llama_binary() -> Option<PathBuf> {
+// ============================================================================
+// llama-server engine: detect and install (Windows)
+// ============================================================================
+
+const LLAMA_LATEST_RELEASE_API: &str =
+    "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
+
+static ENGINE_INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Where the downloaded engine lives (next to the models folder, inside AiMitra's data folder).
+fn engine_dir(models_dir: &Path) -> PathBuf {
+    models_dir.parent().unwrap_or(models_dir).join("engine")
+}
+
+/// Picks the CPU-only Windows build from a release's assets, given as (name, download url).
+/// llama.cpp publishes it as `llama-<tag>-bin-win-cpu-<arch>.zip`.
+fn pick_windows_cpu_asset(assets: &[(String, String)], arch: &str) -> Option<(String, String)> {
+    let suffix = format!("-bin-win-cpu-{arch}.zip");
+    assets
+        .iter()
+        .find(|(name, _)| name.starts_with("llama-") && name.ends_with(&suffix))
+        .cloned()
+}
+
+fn find_file_named(dir: &Path, file_name: &str, depth: u32) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            if path
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case(file_name))
+            {
+                return Some(path);
+            }
+        } else if path.is_dir() && depth > 0 {
+            if let Some(found) = find_file_named(&path, file_name, depth - 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EngineStatus {
+    installed: bool,
+    path: Option<String>,
+    /// True on systems where AiMitra can download the engine by itself.
+    can_auto_install: bool,
+}
+
+#[tauri::command]
+async fn check_engine(state: State<'_, Arc<AppState>>) -> Result<EngineStatus, String> {
+    let found = find_llama_binary(Some(&engine_dir(&state.models_dir)));
+    Ok(EngineStatus {
+        installed: found.is_some(),
+        path: found.map(|p| p.display().to_string()),
+        can_auto_install: cfg!(target_os = "windows"),
+    })
+}
+
+struct InstallGuard;
+
+impl InstallGuard {
+    fn acquire() -> Option<Self> {
+        ENGINE_INSTALLING
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+            )
+            .ok()
+            .map(|_| InstallGuard)
+    }
+}
+
+impl Drop for InstallGuard {
+    fn drop(&mut self) {
+        ENGINE_INSTALLING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Downloads llama.cpp's official CPU build for Windows into AiMitra's data folder.
+#[tauri::command]
+async fn install_engine(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    if !cfg!(target_os = "windows") {
+        return Err(
+            "Automatic engine install is only available on Windows. Install llama.cpp with your package manager (for example `brew install llama.cpp`), make sure `llama-server` is on your PATH, then restart AiMitra."
+                .to_string(),
+        );
+    }
+    let Some(_guard) = InstallGuard::acquire() else {
+        return Err("The engine is already being installed.".to_string());
+    };
+
+    let dir = engine_dir(&state.models_dir);
+    if let Some(existing) = find_llama_binary(Some(&dir)) {
+        return Ok(existing.display().to_string());
+    }
+
+    let emit = |stage: &str, progress: f32| {
+        let _ = app.emit(
+            "engine:progress",
+            serde_json::json!({ "stage": stage, "progress": progress }),
+        );
+    };
+    emit("looking", 0.0);
+
+    let client = Client::builder()
+        .user_agent(concat!("AiMitra/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("Could not create the HTTP client: {e}"))?;
+
+    let release: serde_json::Value = client
+        .get(LLAMA_LATEST_RELEASE_API)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| {
+            format!(
+                "Could not reach GitHub to find the engine: {e}. Check your internet connection."
+            )
+        })?
+        .error_for_status()
+        .map_err(|e| format!("GitHub did not return the engine release: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("Unexpected answer from GitHub: {e}"))?;
+
+    let assets: Vec<(String, String)> = release["assets"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|a| {
+                    Some((
+                        a["name"].as_str()?.to_string(),
+                        a["browser_download_url"].as_str()?.to_string(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+    let (asset_name, asset_url) = pick_windows_cpu_asset(&assets, arch).ok_or_else(|| {
+        format!("The latest llama.cpp release has no Windows CPU ({arch}) build. Download llama-server manually from https://github.com/ggml-org/llama.cpp/releases")
+    })?;
+    if !asset_url.starts_with("https://github.com/ggml-org/llama.cpp/") {
+        return Err("Refusing to download the engine from an unexpected address.".to_string());
+    }
+
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| format!("Could not create the engine folder: {e}"))?;
+    let zip_path = dir.join(format!("{asset_name}.part"));
+    let _ = tokio::fs::remove_file(&zip_path).await;
+
+    let response = client
+        .get(&asset_url)
+        .send()
+        .await
+        .map_err(|e| format!("Engine download failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("Engine download failed: {e}"))?;
+    let total = response.content_length();
+    let mut file = tokio::fs::File::create(&zip_path)
+        .await
+        .map_err(|e| format!("Could not write the engine file: {e}"))?;
+    let mut stream = response.bytes_stream();
+    let mut written: u64 = 0;
+    let mut last_sent = -1.0_f32;
+    loop {
+        let next = tokio::time::timeout(Duration::from_secs(60), stream.next())
+            .await
+            .map_err(|_| "Engine download stalled: no data for 60 seconds.".to_string())?;
+        let Some(chunk) = next else {
+            break;
+        };
+        let chunk = chunk.map_err(|e| format!("Engine download interrupted: {e}"))?;
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| format!("Could not write the engine file: {e}"))?;
+        written += chunk.len() as u64;
+        if let Some(total) = total.filter(|t| *t > 0) {
+            let progress = (written as f64 / total as f64 * 100.0) as f32;
+            if progress - last_sent >= 1.0 {
+                last_sent = progress;
+                emit("downloading", progress.min(99.0));
+            }
+        }
+    }
+    file.flush().await.ok();
+    drop(file);
+
+    if let Some(total) = total {
+        if written != total {
+            let _ = tokio::fs::remove_file(&zip_path).await;
+            return Err(format!(
+                "Engine download incomplete: received {written} of {total} bytes. Try again."
+            ));
+        }
+    }
+    let magic = tokio::fs::read(&zip_path)
+        .await
+        .map(|b| b.starts_with(b"PK"))
+        .unwrap_or(false);
+    if !magic {
+        let _ = tokio::fs::remove_file(&zip_path).await;
+        return Err("The downloaded engine file is not a valid zip archive.".to_string());
+    }
+
+    emit("extracting", 99.0);
+    let zip_final = dir.join(&asset_name);
+    let _ = tokio::fs::remove_file(&zip_final).await;
+    tokio::fs::rename(&zip_path, &zip_final)
+        .await
+        .map_err(|e| format!("Could not finish the engine file: {e}"))?;
+
+    // PowerShell ships with Windows, so no extra unzip library is needed.
+    let mut extract = tokio::process::Command::new("powershell");
+    extract
+        .arg("-NoProfile")
+        .arg("-NonInteractive")
+        .arg("-Command")
+        .arg("Expand-Archive -LiteralPath $env:AIMITRA_ZIP -DestinationPath $env:AIMITRA_DEST -Force")
+        .env("AIMITRA_ZIP", &zip_final)
+        .env("AIMITRA_DEST", &dir);
+    #[cfg(target_os = "windows")]
+    {
+        // CREATE_NO_WINDOW
+        extract.creation_flags(0x0800_0000);
+    }
+    let output = extract
+        .output()
+        .await
+        .map_err(|e| format!("Could not start PowerShell to unpack the engine: {e}"))?;
+    let _ = tokio::fs::remove_file(&zip_final).await;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let detail: String = detail.chars().take(300).collect();
+        return Err(format!("Could not unpack the engine: {detail}"));
+    }
+
+    let binary = find_llama_binary(Some(&dir)).ok_or_else(|| {
+        "The engine was unpacked but llama-server.exe was not inside. Download it manually from https://github.com/ggml-org/llama.cpp/releases".to_string()
+    })?;
+    emit("done", 100.0);
+    info!("Engine installed at {}", binary.display());
+    Ok(binary.display().to_string())
+}
+
+fn find_llama_binary(engine_dir: Option<&Path>) -> Option<PathBuf> {
+    // The engine AiMitra downloaded itself comes first.
+    if let Some(dir) = engine_dir {
+        if let Some(found) = find_file_named(dir, "llama-server.exe", 3)
+            .or_else(|| find_file_named(dir, "llama-server", 3))
+        {
+            return Some(found);
+        }
+    }
+
     // Check common locations
     let candidates = vec![
         "llama-server",
@@ -2453,6 +2724,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             chat_stream,
             stop_chat,
             get_active_model,
+            check_engine,
+            install_engine,
             read_text_file,
             // Thermal management commands
             set_power_profile,
@@ -3028,6 +3301,48 @@ mod tests {
         assert_eq!(big_file.content.chars().count(), MAX_ATTACH_CHARS);
 
         assert!(read_text_file_internal(&dir).await.is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_windows_cpu_build_is_picked_from_release_assets() {
+        let assets: Vec<(String, String)> = [
+            "llama-b9999-bin-win-cuda-12.4-x64.zip",
+            "cudart-llama-bin-win-cuda-12.4-x64.zip",
+            "llama-b9999-bin-win-cpu-arm64.zip",
+            "llama-b9999-bin-win-cpu-x64.zip",
+            "llama-b9999-bin-ubuntu-x64.tar.gz",
+        ]
+        .iter()
+        .map(|n| {
+            (
+                n.to_string(),
+                format!("https://github.com/ggml-org/llama.cpp/releases/download/b9999/{n}"),
+            )
+        })
+        .collect();
+        let (name, url) = pick_windows_cpu_asset(&assets, "x64").unwrap();
+        assert_eq!(name, "llama-b9999-bin-win-cpu-x64.zip");
+        assert!(url.ends_with(&name));
+        assert_eq!(
+            pick_windows_cpu_asset(&assets, "arm64").unwrap().0,
+            "llama-b9999-bin-win-cpu-arm64.zip"
+        );
+        assert!(pick_windows_cpu_asset(&assets[..2], "x64").is_none());
+    }
+
+    #[test]
+    fn the_engine_is_found_in_a_subfolder_and_missing_engine_is_none() {
+        let dir = unique_dir("engine");
+        assert!(find_llama_binary(Some(&dir)).is_none() || which::which("llama-server").is_ok());
+        let nested = dir.join("build").join("bin");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("llama-server.exe"), b"x").unwrap();
+        assert_eq!(
+            find_file_named(&dir, "llama-server.exe", 3),
+            Some(nested.join("llama-server.exe"))
+        );
+        assert!(find_file_named(&dir, "llama-server.exe", 0).is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
