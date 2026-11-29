@@ -7,7 +7,9 @@ import { useChat, type ChatTurn } from '../hooks/useChat'
 import { useChatStore, type ChatMessage } from '../lib/chatStore'
 import { MessageContent } from './MessageContent'
 import { CopyButton } from './CopyButton'
-import { buildPrompt, ramFit, type AttachedFile } from '../lib/chatTools'
+import { buildPrompt, formatRunOutput, needsKeyboard, ramFit, type AttachedFile, type RunOutput } from '../lib/chatTools'
+import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
+import { usePrefs } from '../lib/prefs'
 import type { ModelInfo } from '../lib/models'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
@@ -38,6 +40,10 @@ export function ChatPanel({
   )
   const addMessage = useChatStore((s) => s.addMessage)
   const dropLastAssistant = useChatStore((s) => s.dropLastAssistant)
+  const autoOpenEditor = usePrefs((s) => s.autoOpenEditor)
+  const autoRunCode = usePrefs((s) => s.autoRunCode)
+  const setAutoOpenEditor = usePrefs((s) => s.setAutoOpenEditor)
+  const setAutoRunCode = usePrefs((s) => s.setAutoRunCode)
   const [input, setInput] = useState('')
   const [attachments, setAttachments] = useState<AttachedFile[]>([])
   const [attachError, setAttachError] = useState<string | null>(null)
@@ -67,6 +73,42 @@ export function ChatPanel({
           tokens_per_second: result.tokensPerSecond,
         },
       })
+      if (!result.stopped) await afterReply(conversationId, result.text)
+    }
+  }
+
+  /** Optional follow-up actions on the first code block of a finished reply. */
+  const afterReply = async (conversationId: string, text: string) => {
+    if (!autoOpenEditor && !autoRunCode) return
+    const block = parseMessageParts(text).find(
+      (part) => part.type === 'code' && part.closed && part.code.trim(),
+    )
+    if (!block || block.type !== 'code') return
+
+    if (autoOpenEditor) {
+      try {
+        await invoke('open_in_editor', { language: block.language, code: block.code })
+      } catch (err) {
+        addMessage(conversationId, { role: 'assistant', content: `Could not open VS Code: ${String(err)}` })
+      }
+    }
+
+    const language = runnableLanguage(block.language)
+    if (!autoRunCode || !language) return
+    try {
+      if (needsKeyboard(language, block.code)) {
+        // Programs that ask for typed input need a real terminal window.
+        await invoke('run_in_terminal', { language, code: block.code })
+        addMessage(conversationId, {
+          role: 'assistant',
+          content: 'This program asks for keyboard input, so it was opened in a separate terminal window.',
+        })
+      } else {
+        const output = await invoke<RunOutput>('run_code', { language, code: block.code })
+        addMessage(conversationId, { role: 'assistant', content: formatRunOutput(language, output) })
+      }
+    } catch (err) {
+      addMessage(conversationId, { role: 'assistant', content: `Could not run the code: ${String(err)}` })
     }
   }
 
@@ -309,6 +351,35 @@ export function ChatPanel({
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
+            <span>After each reply:</span>
+            <label className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={autoOpenEditor}
+                onChange={(e) => setAutoOpenEditor(e.target.checked)}
+              />
+              Open in VS Code
+            </label>
+            <label className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={autoRunCode}
+                onChange={(e) => {
+                  if (
+                    e.target.checked &&
+                    !window.confirm(
+                      'AiMitra will run the Python or JavaScript code from each reply on your computer, with your own permissions, and show the output here. AI-written code can be wrong or harmful. Turn this on only if you accept that. Continue?',
+                    )
+                  ) {
+                    return
+                  }
+                  setAutoRunCode(e.target.checked)
+                }}
+              />
+              Run code
+            </label>
+          </div>
           <button
             type="button"
             onClick={handleAttach}

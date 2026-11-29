@@ -61,3 +61,22 @@ test('RAM fit labels', () => {
   assert.equal(ramFit(2, 3), 'too-big')
   assert.equal(ramFit(0, 3), 'unknown')
 })
+
+import { formatRunOutput, needsKeyboard } from './chatTools'
+
+test('run output is formatted for the chat', () => {
+  const ok = formatRunOutput('python', { stdout: '4\n', stderr: '', exit_code: 0, timed_out: false })
+  assert.equal(ok, '**Output** (python, exit code 0)\n```text\n4\n```')
+  const bad = formatRunOutput('javascript', { stdout: '', stderr: 'boom', exit_code: 1, timed_out: false })
+  assert.ok(bad.includes('exit code 1') && bad.includes('boom'))
+  assert.ok(formatRunOutput('python', { stdout: '', stderr: '', exit_code: 0, timed_out: false }).includes('(no output)'))
+  assert.ok(formatRunOutput('python', { stdout: '', stderr: '', exit_code: null, timed_out: true }).includes('time limit'))
+})
+
+test('programs that wait for typing are detected', () => {
+  assert.equal(needsKeyboard('python', 'x = int(input("a: "))'), true)
+  assert.equal(needsKeyboard('python', 'print("hi")'), false)
+  assert.equal(needsKeyboard('python', 'reinput(3)'), false)
+  assert.equal(needsKeyboard('javascript', "const rl = require('readline')"), true)
+  assert.equal(needsKeyboard('javascript', 'console.log(1)'), false)
+})

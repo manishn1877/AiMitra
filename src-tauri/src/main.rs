@@ -2106,6 +2106,68 @@ async fn run_code(language: String, code: String) -> Result<RunResult, String> {
     run_code_internal(&language, &code, RUN_TIMEOUT).await
 }
 
+/// The small script that runs a snippet in its own console window and keeps the window open
+/// afterwards so the output can be read. `%` is doubled because cmd.exe expands it inside scripts.
+fn terminal_script(runner: &Path, file: &Path, title: &str) -> String {
+    let esc = |p: &Path| p.display().to_string().replace('%', "%%");
+    let dir = file.parent().unwrap_or(file);
+    format!(
+        "@echo off\r\ntitle {title}\r\ncd /d \"{}\"\r\n\"{}\" \"{}\"\r\necho.\r\necho [AiMitra] Finished. Press any key to close this window.\r\npause >nul\r\n",
+        esc(dir),
+        esc(runner),
+        esc(file)
+    )
+}
+
+/// Runs Python or JavaScript in a real console window. Programs that ask for keyboard input
+/// (for example a calculator using input()) work there, which the in-app Run button cannot do.
+#[tauri::command]
+async fn run_in_terminal(language: String, code: String) -> Result<String, String> {
+    if !cfg!(target_os = "windows") {
+        return Err(
+            "Running in a separate terminal is only available on Windows for now. Use the Run button instead."
+                .to_string(),
+        );
+    }
+    let lang = normalize_language(&language).ok_or_else(|| {
+        format!("Running {language} code is not supported yet. Supported: Python and JavaScript.")
+    })?;
+    if code.trim().is_empty() {
+        return Err("There is no code to run.".to_string());
+    }
+    if code.len() > MAX_RUN_CODE_BYTES {
+        return Err("This code is too large to run from the chat.".to_string());
+    }
+    let runner = find_runner(lang).ok_or_else(|| missing_runner_message(lang))?;
+    let extension = extension_for(lang);
+
+    let dir = std::env::temp_dir()
+        .join("aimitra-run")
+        .join(uuid::Uuid::new_v4().to_string());
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| format!("Could not create a temporary folder: {e}"))?;
+    let file = dir.join(format!("snippet.{extension}"));
+    tokio::fs::write(&file, &code)
+        .await
+        .map_err(|e| format!("Could not write the temporary file: {e}"))?;
+    let script = dir.join("run.bat");
+    tokio::fs::write(
+        &script,
+        terminal_script(&runner, &file, "AiMitra - snippet"),
+    )
+    .await
+    .map_err(|e| format!("Could not write the launcher: {e}"))?;
+
+    let mut cmd = tokio::process::Command::new("cmd");
+    cmd.arg("/C").arg("start").arg("AiMitra").arg(&script);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW for this helper only; `start` opens the visible console
+    cmd.spawn()
+        .map_err(|e| format!("Could not open a terminal window: {e}"))?;
+    Ok("Opened in a terminal window.".to_string())
+}
+
 fn extension_for(language: &str) -> &'static str {
     match language.trim().to_ascii_lowercase().as_str() {
         "python" | "py" | "python3" => "py",
@@ -2736,6 +2798,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             set_max_cpu_percent,
             run_code,
             open_in_editor,
+            run_in_terminal,
         ])
         .run(tauri::generate_context!())
         .map_err(|e| {
@@ -3344,5 +3407,18 @@ mod tests {
         );
         assert!(find_file_named(&dir, "llama-server.exe", 0).is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_terminal_script_runs_the_file_and_waits() {
+        let script = terminal_script(
+            Path::new("C:/Python/python.exe"),
+            Path::new("C:/Temp/aimitra-run/x%y/snippet.py"),
+            "AiMitra",
+        );
+        assert!(script.contains("\"C:/Python/python.exe\" \"C:/Temp/aimitra-run/x%%y/snippet.py\""));
+        assert!(script.contains("cd /d \"C:/Temp/aimitra-run/x%%y\""));
+        assert!(script.contains("pause"));
+        assert!(script.contains("\r\n"));
     }
 }
