@@ -2,6 +2,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -23,7 +24,7 @@ use sha2::{Digest, Sha256};
 use sysinfo::System;
 use tauri::{Emitter, Manager, State};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::{broadcast, mpsc, RwLock};
+use tokio::sync::{broadcast, mpsc, Notify, RwLock};
 use tokio::time::interval;
 use tracing::{debug, error, info, warn};
 
@@ -135,26 +136,6 @@ struct CompletionRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct CompletionResponse {
-    text: String,
-    done: bool,
-    tokens_generated: Option<u32>,
-    timing: Option<TimingInfo>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TimingInfo {
-    #[serde(alias = "prompt_ms")]
-    prompt_ms: u64,
-    #[serde(alias = "generation_ms")]
-    generation_ms: u64,
-    #[serde(alias = "tokens_per_second")]
-    tokens_per_second: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct SystemStats {
     #[serde(alias = "ram_used")]
     ram_used: u64,
@@ -192,6 +173,7 @@ struct ModelState {
     model_path: Option<PathBuf>,
     llama_process: Option<tokio::process::Child>,
     sender: Option<mpsc::UnboundedSender<String>>,
+    context_length: u32,
 }
 
 // Global state
@@ -207,6 +189,12 @@ struct AppState {
     last_model_activity: RwLock<Instant>,
     thermal_monitor: parking_lot::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>, // Thermal monitoring task
     idle_timer: parking_lot::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>, // Auto-unload timer
+    /// Stop handle of the reply being generated (only one at a time).
+    generation: parking_lot::Mutex<Option<Arc<Notify>>>,
+    /// Greater than zero while a reply is streaming; idle/minimize unloading must not run then.
+    active_generations: AtomicUsize,
+    /// Serialises load_model so two clicks cannot start two llama-server processes.
+    load_lock: tokio::sync::Mutex<()>,
 }
 
 impl AppState {
@@ -225,6 +213,7 @@ impl AppState {
                 model_path: None,
                 llama_process: None,
                 sender: None,
+                context_length: 0,
             }),
             models_dir,
             download_tx,
@@ -235,6 +224,9 @@ impl AppState {
             last_model_activity: RwLock::new(Instant::now()),
             thermal_monitor: Mutex::new(None),
             idle_timer: Mutex::new(None),
+            generation: Mutex::new(None),
+            active_generations: AtomicUsize::new(0),
+            load_lock: tokio::sync::Mutex::new(()),
         })
     }
 }
@@ -740,9 +732,19 @@ async fn delete_model(state: State<'_, Arc<AppState>>, model_id: String) -> Resu
 }
 
 #[tauri::command]
-async fn load_model(state: State<'_, Arc<AppState>>, model_id: String) -> Result<(), String> {
+async fn load_model(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    model_id: String,
+) -> Result<(), String> {
     // Extract Arc early to avoid Send issues
     let state_arc = state.inner().clone();
+
+    // Only one load at a time; a second click waits and then reloads cleanly.
+    let _load_guard = state_arc.load_lock.lock().await;
+    if state_arc.active_generations.load(Ordering::SeqCst) > 0 {
+        return Err("A reply is being generated. Press Stop before switching models.".to_string());
+    }
 
     // Unload current model first
     unload_model_internal(state_arc.clone()).await?;
@@ -780,21 +782,26 @@ async fn load_model(state: State<'_, Arc<AppState>>, model_id: String) -> Result
     let llama_bin =
         find_llama_binary().ok_or("llama-server not found. Build llama.cpp or install Ollama.")?;
 
+    let context = effective_context(
+        settings.context_length,
+        model_info.context_length,
+        settings.low_ram_mode,
+    );
+    let threads = resolve_threads(settings.threads);
+
     let mut cmd = tokio::process::Command::new(&llama_bin);
     cmd.arg("-m")
         .arg(&model_path)
         .arg("-c")
-        .arg(settings.context_length.to_string())
+        .arg(context.to_string())
+        .arg("-np")
+        .arg("1")
         .arg("--temp")
         .arg(settings.temperature.to_string())
         .arg("--top-p")
         .arg(settings.top_p.to_string())
         .arg("-t")
-        .arg(if settings.threads > 0 {
-            settings.threads.to_string()
-        } else {
-            "0".to_string()
-        })
+        .arg(threads.to_string())
         .arg("-ngl")
         .arg(settings.gpu_layers.to_string())
         .arg("-b")
@@ -901,9 +908,14 @@ async fn load_model(state: State<'_, Arc<AppState>>, model_id: String) -> Result
         model_state.model_path = Some(model_path);
         model_state.llama_process = Some(child);
         model_state.sender = Some(tx);
+        model_state.context_length = context;
     }
 
-    info!("Model loaded: {}", model_id);
+    let _ = app.emit("model:loaded", serde_json::json!({ "modelId": model_id }));
+    info!(
+        "Model loaded: {} (context {}, threads {})",
+        model_id, context, threads
+    );
     Ok(())
 }
 
@@ -927,6 +939,7 @@ async fn unload_model_internal(state_arc: Arc<AppState>) -> Result<(), String> {
         model_state.current_model = None;
         model_state.model_path = None;
         model_state.sender = None;
+        model_state.context_length = 0;
     }
     *state_arc.last_tokens_per_second.write().await = None;
 
@@ -934,135 +947,469 @@ async fn unload_model_internal(state_arc: Arc<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-async fn generate_completion(
-    state: State<'_, Arc<AppState>>,
-    request: CompletionRequest,
-) -> Result<CompletionResponse, String> {
-    let model_is_loaded = state.model_state.lock().current_model.is_some();
-    if !model_is_loaded {
-        return Err(
-            "No model is loaded. Open Models, download a valid GGUF model, then select Use to activate it."
-                .to_string(),
-        );
+// ============================================================================
+// Chat streaming
+// ============================================================================
+
+const CHAT_SYSTEM_PROMPT: &str =
+    "You are AiMitra, a concise local coding assistant running on the user's own computer. \
+Give correct, runnable code in fenced code blocks that start with the language name. \
+Keep explanations short unless the user asks for more detail.";
+
+/// One message sent to the model. Only "user" and "assistant" roles are accepted from the UI.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct ChatTurn {
+    role: String,
+    content: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatResult {
+    text: String,
+    tokens: u32,
+    generation_ms: u64,
+    tokens_per_second: f32,
+    stopped: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum SseEvent {
+    Token(String),
+    Done,
+    Ignore,
+}
+
+/// Parses one line of llama-server's OpenAI-style event stream. The second value is the
+/// server's own tokens/second figure, which it sends with the last chunk.
+fn parse_sse_line(line: &str) -> (SseEvent, Option<f32>) {
+    let Some(data) = line.trim().strip_prefix("data:") else {
+        return (SseEvent::Ignore, None);
+    };
+    let data = data.trim();
+    if data == "[DONE]" {
+        return (SseEvent::Done, None);
     }
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
+        return (SseEvent::Ignore, None);
+    };
+    let tps = value["timings"]["predicted_per_second"]
+        .as_f64()
+        .map(|v| v as f32);
+    let event = value["choices"][0]["delta"]["content"]
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(|text| SseEvent::Token(text.to_string()))
+        .unwrap_or(SseEvent::Ignore);
+    (event, tps)
+}
 
-    *state.last_model_activity.write().await = Instant::now();
+/// Splits complete lines off the front of a byte buffer. Working on bytes (not text) means a
+/// multi-byte character that is split across two network chunks is never corrupted.
+fn drain_lines(buffer: &mut Vec<u8>) -> Vec<String> {
+    let mut lines = Vec::new();
+    while let Some(pos) = buffer.iter().position(|b| *b == b'\n') {
+        let raw: Vec<u8> = buffer.drain(..=pos).collect();
+        lines.push(String::from_utf8_lossy(&raw).trim_end().to_string());
+    }
+    lines
+}
 
-    let settings = state.settings.read().await.clone();
-    let port = settings
-        .port
-        .checked_add(1)
-        .ok_or("API port cannot be 65535 because llama-server uses the next port")?;
+/// Some chat templates reject two messages from the same role in a row (for example when an
+/// earlier answer failed). Join them instead.
+fn merge_consecutive_roles(messages: &[ChatTurn]) -> Vec<ChatTurn> {
+    let mut merged: Vec<ChatTurn> = Vec::new();
+    for message in messages {
+        match merged.last_mut() {
+            Some(last) if last.role == message.role => {
+                last.content.push_str("\n\n");
+                last.content.push_str(&message.content);
+            }
+            _ => merged.push(message.clone()),
+        }
+    }
+    merged
+}
 
-    let client = Client::new();
-    let url = format!("http://127.0.0.1:{}/completion", port);
-    let stream = request.stream.unwrap_or(true);
+/// Keeps the newest messages that fit in `budget_chars`. If the newest message alone is too
+/// large it is cut (the question comes first, attached files last, so the question survives).
+fn trim_history(messages: &[ChatTurn], budget_chars: usize) -> Vec<ChatTurn> {
+    let mut kept: Vec<ChatTurn> = Vec::new();
+    let mut used = 0_usize;
+    for message in messages.iter().rev() {
+        let len = message.content.chars().count();
+        if kept.is_empty() && len > budget_chars {
+            let head: String = message.content.chars().take(budget_chars).collect();
+            kept.push(ChatTurn {
+                role: message.role.clone(),
+                content: format!("{head}\n[... cut to fit the model's context window]"),
+            });
+            break;
+        }
+        if used + len > budget_chars {
+            break;
+        }
+        used += len;
+        kept.push(message.clone());
+    }
+    kept.reverse();
+    kept
+}
 
-    let payload = serde_json::json!({
-        "prompt": request.prompt,
-        "n_predict": request.max_tokens.unwrap_or(settings.max_tokens),
-        "temperature": request.temperature.unwrap_or(settings.temperature),
-        "top_p": request.top_p.unwrap_or(settings.top_p),
-        "stop": request.stop.unwrap_or_default(),
-        "stream": stream,
-    });
+/// Roughly 3 characters per token for code, leaving about a third of the window for the answer.
+fn history_char_budget(context_tokens: u32) -> usize {
+    if context_tokens == 0 {
+        return 4000;
+    }
+    ((context_tokens as usize) * 3 * 65 / 100).max(1500)
+}
 
-    let start = Instant::now();
+/// The context window actually requested from llama-server. Small PCs get a smaller window,
+/// because the KV cache grows with it.
+fn effective_context(user_setting: u32, model_max: u32, low_ram_mode: bool) -> u32 {
+    let mut context = user_setting.min(model_max);
+    if context < 512 {
+        context = 512;
+    }
+    if low_ram_mode {
+        context = context.min(2048);
+    }
+    context
+}
+
+/// "Auto" (0) uses roughly the physical core count: llama.cpp is fastest when it does not
+/// compete with hyper-threads, and the UI stays responsive.
+fn resolve_threads(configured: u32) -> usize {
+    if configured > 0 {
+        return configured as usize;
+    }
+    let logical = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2);
+    if logical <= 2 {
+        logical
+    } else if logical >= 8 {
+        logical / 2
+    } else {
+        logical - 1
+    }
+}
+
+struct StreamOutcome {
+    text: String,
+    chunks: u32,
+    server_tps: Option<f32>,
+    stopped: bool,
+}
+
+#[derive(Debug)]
+enum StreamError {
+    /// Could not reach llama-server (it probably exited).
+    Unreachable(String),
+    /// llama-server answered with an error.
+    Server(String),
+}
+
+/// Sends the request and forwards tokens to `on_token` until the model finishes or `stop` fires.
+/// Dropping the response closes the connection, which makes llama-server stop generating.
+async fn stream_chat_core(
+    client: &Client,
+    url: &str,
+    payload: &serde_json::Value,
+    stop: &Notify,
+    mut on_token: impl FnMut(&str),
+) -> Result<StreamOutcome, StreamError> {
     let response = client
-        .post(&url)
-        .json(&payload)
+        .post(url)
+        .json(payload)
         .send()
         .await
-        .map_err(|e| format!("Request failed: {}. Is a model loaded?", e))?;
+        .map_err(|e| StreamError::Unreachable(e.to_string()))?;
 
-    if !response.status().is_success() {
-        return Err(format!("Server error: {}", response.status()));
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        let body: String = body.chars().take(400).collect();
+        return Err(StreamError::Server(format!("HTTP {status}: {body}")));
     }
 
-    let elapsed = start.elapsed().as_millis() as u64;
+    let mut stream = response.bytes_stream();
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut outcome = StreamOutcome {
+        text: String::new(),
+        chunks: 0,
+        server_tps: None,
+        stopped: false,
+    };
 
-    if !stream {
-        let json: serde_json::Value = response.json().await.map_err(|e| e.to_string())?;
-        let text = json["content"].as_str().unwrap_or("").to_string();
-        return Ok(CompletionResponse {
-            text,
-            done: true,
-            tokens_generated: json["tokens_predicted"].as_u64().map(|v| v as u32),
-            timing: Some(TimingInfo {
-                prompt_ms: 0,
-                generation_ms: elapsed,
-                tokens_per_second: 0.0,
-            }),
-        });
-    }
-
-    // Stream: collect the full response from llama-server (SSE) and return it.
-    // The frontend receives the complete text via the invoke result.
-    use futures::StreamExt;
-    let mut body_stream = response.bytes_stream();
-    let mut buffer = String::new();
-    let mut full_text = String::new();
-    let mut tokens_predicted: Option<u32> = None;
-
-    while let Some(chunk) = body_stream.next().await {
-        let chunk = chunk.map_err(|e| format!("Stream error: {}", e))?;
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(pos) = buffer.find('\n') {
-            let line = buffer[..pos].trim_end_matches('\r').to_string();
-            buffer = buffer[pos + 1..].to_string();
-            if !line.starts_with("data:") {
-                continue;
+    'read: loop {
+        tokio::select! {
+            _ = stop.notified() => {
+                outcome.stopped = true;
+                break 'read;
             }
-            let data = line[5..].trim();
-            if data == "[DONE]" {
-                continue;
-            }
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(data) {
-                if let Some(content) = val["content"].as_str() {
-                    full_text.push_str(content);
-                }
-                if val["stop"].as_bool() == Some(true) {
-                    tokens_predicted = val["tokens_predicted"].as_u64().map(|v| v as u32);
+            next = stream.next() => {
+                let Some(chunk) = next else {
+                    break 'read;
+                };
+                let chunk = chunk.map_err(|e| {
+                    StreamError::Unreachable(format!("the connection to the model was lost: {e}"))
+                })?;
+                buffer.extend_from_slice(&chunk);
+                for line in drain_lines(&mut buffer) {
+                    let (event, tps) = parse_sse_line(&line);
+                    if tps.is_some() {
+                        outcome.server_tps = tps;
+                    }
+                    match event {
+                        SseEvent::Token(token) => {
+                            outcome.chunks += 1;
+                            outcome.text.push_str(&token);
+                            on_token(&token);
+                        }
+                        SseEvent::Done => break 'read,
+                        SseEvent::Ignore => {}
+                    }
                 }
             }
         }
     }
+    Ok(outcome)
+}
 
-    let generation_ms = start.elapsed().as_millis() as u64;
-    let tps = if generation_ms > 0 {
-        (full_text.split_whitespace().count() as f32) / (generation_ms as f32 / 1000.0)
-    } else {
-        0.0
-    };
-    *state.last_tokens_per_second.write().await = Some(tps);
-    *state.last_model_activity.write().await = Instant::now();
+/// Marks a reply as "in progress" so idle/minimize unloading leaves the model alone, and holds
+/// the handle that the Stop button uses.
+struct GenerationGuard {
+    state: Arc<AppState>,
+    stop: Arc<Notify>,
+}
 
-    Ok(CompletionResponse {
-        text: full_text,
-        done: true,
-        tokens_generated: tokens_predicted,
-        timing: Some(TimingInfo {
-            prompt_ms: 0,
-            generation_ms,
-            tokens_per_second: tps,
-        }),
-    })
+impl GenerationGuard {
+    fn start(state: &Arc<AppState>) -> Result<(Self, Arc<Notify>), String> {
+        let mut slot = state.generation.lock();
+        if slot.is_some() {
+            return Err("A reply is already being generated. Press Stop first.".to_string());
+        }
+        let stop = Arc::new(Notify::new());
+        *slot = Some(stop.clone());
+        drop(slot);
+        state.active_generations.fetch_add(1, Ordering::SeqCst);
+        Ok((
+            Self {
+                state: state.clone(),
+                stop: stop.clone(),
+            },
+            stop,
+        ))
+    }
+}
+
+impl Drop for GenerationGuard {
+    fn drop(&mut self) {
+        self.state.active_generations.fetch_sub(1, Ordering::SeqCst);
+        let mut slot = self.state.generation.lock();
+        if slot
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &self.stop))
+        {
+            *slot = None;
+        }
+    }
 }
 
 #[tauri::command]
-async fn stop_generation(state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    let settings = state.settings.read().await.clone();
+async fn chat_stream(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    request_id: String,
+    messages: Vec<ChatTurn>,
+) -> Result<ChatResult, String> {
+    let state_arc = state.inner().clone();
+
+    let (model_loaded, context_tokens) = {
+        let model_state = state_arc.model_state.lock();
+        (
+            model_state.current_model.is_some(),
+            model_state.context_length,
+        )
+    };
+    if !model_loaded {
+        return Err(
+            "No model is loaded. Pick a model from the list below the message box, or download one in Models."
+                .to_string(),
+        );
+    }
+
+    let cleaned: Vec<ChatTurn> = messages
+        .into_iter()
+        .filter(|m| (m.role == "user" || m.role == "assistant") && !m.content.trim().is_empty())
+        .collect();
+    if cleaned.is_empty() {
+        return Err("There is no message to send.".to_string());
+    }
+
+    let settings = state_arc.settings.read().await.clone();
     let port = settings
         .port
         .checked_add(1)
         .ok_or("API port cannot be 65535 because llama-server uses the next port")?;
 
-    let client = Client::new();
-    let url = format!("http://127.0.0.1:{}/stop", port);
-    client.post(&url).send().await.ok();
+    let mut turns = vec![ChatTurn {
+        role: "system".to_string(),
+        content: CHAT_SYSTEM_PROMPT.to_string(),
+    }];
+    turns.extend(trim_history(
+        &merge_consecutive_roles(&cleaned),
+        history_char_budget(context_tokens),
+    ));
 
+    let payload = serde_json::json!({
+        "messages": turns,
+        "stream": true,
+        "temperature": settings.temperature,
+        "top_p": settings.top_p,
+        "max_tokens": settings.max_tokens,
+    });
+    let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
+
+    let (_guard, stop) = GenerationGuard::start(&state_arc)?;
+    *state_arc.last_model_activity.write().await = Instant::now();
+
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|e| format!("Could not create the HTTP client: {e}"))?;
+
+    let started = Instant::now();
+    let mut last_touch = Instant::now();
+    let touch_state = state_arc.clone();
+    let token_app = app.clone();
+    let token_request_id = request_id.clone();
+    let outcome = stream_chat_core(&client, &url, &payload, &stop, |text: &str| {
+        let _ = token_app.emit(
+            "chat:token",
+            serde_json::json!({ "requestId": token_request_id, "text": text }),
+        );
+        // Keep the idle timer fresh while tokens are flowing (at most once a second).
+        if last_touch.elapsed() >= Duration::from_secs(1) {
+            last_touch = Instant::now();
+            if let Ok(mut activity) = touch_state.last_model_activity.try_write() {
+                *activity = Instant::now();
+            }
+        }
+    })
+    .await;
+
+    match outcome {
+        Ok(outcome) => {
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            let tokens_per_second = outcome.server_tps.unwrap_or_else(|| {
+                if elapsed_ms > 0 {
+                    outcome.chunks as f32 / (elapsed_ms as f32 / 1000.0)
+                } else {
+                    0.0
+                }
+            });
+            *state_arc.last_tokens_per_second.write().await = Some(tokens_per_second);
+            *state_arc.last_model_activity.write().await = Instant::now();
+            Ok(ChatResult {
+                text: outcome.text,
+                tokens: outcome.chunks,
+                generation_ms: elapsed_ms,
+                tokens_per_second,
+                stopped: outcome.stopped,
+            })
+        }
+        Err(StreamError::Server(detail)) => Err(format!(
+            "The model could not answer ({detail}). If the conversation is very long, start a new chat."
+        )),
+        Err(StreamError::Unreachable(detail)) => {
+            // llama-server is gone: do not keep showing a model that is not running.
+            unload_model_internal(state_arc.clone()).await.ok();
+            let _ = app.emit(
+                "model:unloaded",
+                serde_json::json!({ "reason": "crashed" }),
+            );
+            Err(format!(
+                "The model server is not responding ({detail}). The model was unloaded; select it again to restart it."
+            ))
+        }
+    }
+}
+
+#[tauri::command]
+async fn stop_chat(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let current = state.generation.lock().clone();
+    if let Some(stop) = current {
+        stop.notify_one();
+    }
     Ok(())
+}
+
+#[tauri::command]
+async fn get_active_model(state: State<'_, Arc<AppState>>) -> Result<Option<String>, String> {
+    Ok(state.model_state.lock().current_model.clone())
+}
+
+// ============================================================================
+// Attaching files to a message
+// ============================================================================
+
+const MAX_ATTACH_BYTES: u64 = 200_000;
+const MAX_ATTACH_CHARS: usize = 60_000;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachedFile {
+    name: String,
+    content: String,
+    truncated: bool,
+    size_bytes: u64,
+}
+
+async fn read_text_file_internal(path: &Path) -> Result<AttachedFile, String> {
+    use tokio::io::AsyncReadExt;
+
+    let metadata = tokio::fs::metadata(path)
+        .await
+        .map_err(|e| format!("Could not open the file: {e}"))?;
+    if !metadata.is_file() {
+        return Err("That is not a file.".to_string());
+    }
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|e| format!("Could not open the file: {e}"))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_ATTACH_BYTES)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|e| format!("Could not read the file: {e}"))?;
+    if bytes.iter().take(8192).any(|b| *b == 0) {
+        return Err("This looks like a binary file, so it cannot be attached.".to_string());
+    }
+
+    let mut content = String::from_utf8_lossy(&bytes).into_owned();
+    let mut truncated = metadata.len() > MAX_ATTACH_BYTES;
+    if content.chars().count() > MAX_ATTACH_CHARS {
+        content = content.chars().take(MAX_ATTACH_CHARS).collect();
+        truncated = true;
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_string());
+    Ok(AttachedFile {
+        name,
+        content,
+        truncated,
+        size_bytes: metadata.len(),
+    })
+}
+
+/// Reads a text file the user picked in the native file dialog so it can be added to a message.
+#[tauri::command]
+async fn read_text_file(path: String) -> Result<AttachedFile, String> {
+    read_text_file_internal(Path::new(&path)).await
 }
 
 // ============================================================================
@@ -1602,11 +1949,16 @@ async fn thermal_monitor_loop(state: Arc<AppState>, handle: tauri::AppHandle) {
     }
 }
 
-async fn idle_monitor_loop(state: Arc<AppState>) {
+async fn idle_monitor_loop(state: Arc<AppState>, app: tauri::AppHandle) {
     let mut interval = interval(Duration::from_secs(30));
 
     loop {
         interval.tick().await;
+
+        // Never unload while a reply is streaming.
+        if state.active_generations.load(Ordering::SeqCst) > 0 {
+            continue;
+        }
 
         let settings = state.settings.read().await.clone();
         if settings.auto_unload_idle_minutes == 0 {
@@ -1621,6 +1973,9 @@ async fn idle_monitor_loop(state: Arc<AppState>) {
 
         let process = {
             let mut model_state = state.model_state.lock();
+            if state.active_generations.load(Ordering::SeqCst) > 0 {
+                continue;
+            }
             if model_state.current_model.is_none() {
                 None
             } else {
@@ -1637,6 +1992,7 @@ async fn idle_monitor_loop(state: Arc<AppState>) {
 
         if let Some(mut process) = process {
             let _ = process.start_kill();
+            let _ = app.emit("model:unloaded", serde_json::json!({ "reason": "idle" }));
         }
         *state.last_tokens_per_second.write().await = None;
         *state.last_model_activity.write().await = Instant::now();
@@ -2025,8 +2381,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
             // Idle timer for auto-unload
             let state_clone = state.inner().clone();
+            let idle_app = app.handle().clone();
             let idle_handle = tauri::async_runtime::spawn(async move {
-                idle_monitor_loop(state_clone).await;
+                idle_monitor_loop(state_clone, idle_app).await;
             });
             *state.idle_timer.lock() = Some(idle_handle);
 
@@ -2043,6 +2400,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
                         let state = state_clone.clone();
                         let window = window_for_event.clone();
+                        let event_app = window_for_event.app_handle().clone();
                         tauri::async_runtime::spawn(async move {
                             let settings = state.settings.read().await.clone();
                             let actually_minimized = matches!(window.is_minimized(), Ok(true));
@@ -2052,7 +2410,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     let ms = state.model_state.lock();
                                     ms.current_model.is_some()
                                 };
-                                if model_loaded {
+                                let generating =
+                                    state.active_generations.load(Ordering::SeqCst) > 0;
+                                if model_loaded && !generating {
                                     info!("Auto-unloading model because the window was minimized");
                                     {
                                         let mut ms = state.model_state.lock();
@@ -2062,7 +2422,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         ms.current_model = None;
                                         ms.model_path = None;
                                         ms.sender = None;
+                                        ms.context_length = 0;
                                     }
+                                    let _ = event_app.emit(
+                                        "model:unloaded",
+                                        serde_json::json!({ "reason": "minimized" }),
+                                    );
                                     *state.last_tokens_per_second.write().await = None;
                                 }
                             }
@@ -2085,8 +2450,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             delete_model,
             load_model,
             unload_model,
-            generate_completion,
-            stop_generation,
+            chat_stream,
+            stop_chat,
+            get_active_model,
+            read_text_file,
             // Thermal management commands
             set_power_profile,
             get_thermal_state,
@@ -2406,5 +2773,261 @@ mod tests {
             .unwrap();
         assert!(result.timed_out);
         assert_eq!(result.exit_code, None);
+    }
+
+    // ---- chat engine ------------------------------------------------------
+
+    fn turn(role: &str, content: &str) -> ChatTurn {
+        ChatTurn {
+            role: role.to_string(),
+            content: content.to_string(),
+        }
+    }
+
+    #[test]
+    fn sse_lines_are_parsed() {
+        let token = r#"data: {"choices":[{"delta":{"content":"Hi"}}]}"#;
+        assert_eq!(parse_sse_line(token).0, SseEvent::Token("Hi".to_string()));
+        assert_eq!(parse_sse_line("data: [DONE]").0, SseEvent::Done);
+        assert_eq!(parse_sse_line(": keep-alive").0, SseEvent::Ignore);
+        assert_eq!(parse_sse_line("data: not json").0, SseEvent::Ignore);
+        let empty = r#"data: {"choices":[{"delta":{"content":""}}]}"#;
+        assert_eq!(parse_sse_line(empty).0, SseEvent::Ignore);
+        let last = r#"data: {"choices":[],"timings":{"predicted_per_second":12.5}}"#;
+        assert_eq!(parse_sse_line(last).1, Some(12.5));
+    }
+
+    #[test]
+    fn partial_lines_stay_in_the_buffer() {
+        let mut buffer = b"data: a\nda".to_vec();
+        assert_eq!(drain_lines(&mut buffer), vec!["data: a".to_string()]);
+        assert_eq!(buffer, b"da".to_vec());
+        buffer.extend_from_slice(b"ta: b\r\n\n");
+        assert_eq!(
+            drain_lines(&mut buffer),
+            vec!["data: b".to_string(), String::new()]
+        );
+        assert!(buffer.is_empty());
+    }
+
+    #[test]
+    fn multibyte_characters_survive_chunk_boundaries() {
+        // "é" is two bytes; deliver them in separate chunks.
+        let mut buffer = Vec::new();
+        let full = "data: caf\u{e9}\n".as_bytes();
+        buffer.extend_from_slice(&full[..full.len() - 2]);
+        assert!(drain_lines(&mut buffer).is_empty());
+        buffer.extend_from_slice(&full[full.len() - 2..]);
+        assert_eq!(
+            drain_lines(&mut buffer),
+            vec!["data: caf\u{e9}".to_string()]
+        );
+    }
+
+    #[test]
+    fn same_role_messages_are_merged() {
+        let merged = merge_consecutive_roles(&[
+            turn("user", "one"),
+            turn("user", "two"),
+            turn("assistant", "three"),
+        ]);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].content, "one\n\ntwo");
+    }
+
+    #[test]
+    fn history_is_trimmed_from_the_oldest_end() {
+        let history = [
+            turn("user", &"a".repeat(100)),
+            turn("assistant", &"b".repeat(100)),
+            turn("user", &"c".repeat(100)),
+        ];
+        let kept = trim_history(&history, 250);
+        assert_eq!(kept.len(), 2);
+        assert!(kept[0].content.starts_with('b'));
+        assert!(kept[1].content.starts_with('c'));
+    }
+
+    #[test]
+    fn an_oversized_newest_message_is_cut_not_dropped() {
+        let kept = trim_history(&[turn("user", &"x".repeat(5000))], 1000);
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].content.starts_with(&"x".repeat(1000)));
+        assert!(kept[0].content.contains("cut to fit"));
+    }
+
+    #[test]
+    fn small_pcs_get_a_smaller_context_and_sane_threads() {
+        assert_eq!(effective_context(4096, 32768, false), 4096);
+        assert_eq!(effective_context(4096, 2048, false), 2048);
+        assert_eq!(effective_context(4096, 32768, true), 2048);
+        assert_eq!(effective_context(10, 32768, false), 512);
+        assert_eq!(resolve_threads(6), 6);
+        assert!(resolve_threads(0) >= 1);
+        assert!(history_char_budget(2048) >= 1500);
+    }
+
+    fn sse(content: &str) -> String {
+        format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{content}\"}}}}]}}\n\n")
+    }
+
+    async fn chat_ok() -> Response {
+        let body = format!(
+            "{}{}data: {{\"choices\":[],\"timings\":{{\"predicted_per_second\":12.5}}}}\n\ndata: [DONE]\n\n",
+            sse("Hel"),
+            sse("lo")
+        );
+        Response::builder()
+            .header(header::CONTENT_TYPE, "text/event-stream")
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    async fn chat_bad_request() -> (StatusCode, &'static str) {
+        (StatusCode::BAD_REQUEST, "context size exceeded")
+    }
+
+    async fn chat_slow() -> Response {
+        let stream = futures::stream::unfold(0_u32, |i| async move {
+            if i >= 200 {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            Some((Ok::<_, std::convert::Infallible>(sse("x ")), i + 1))
+        });
+        Response::builder()
+            .header(header::CONTENT_TYPE, "text/event-stream")
+            .body(Body::from_stream(stream))
+            .unwrap()
+    }
+
+    async fn serve_chat() -> String {
+        let app = Router::new()
+            .route("/ok", post(chat_ok))
+            .route("/bad", post(chat_bad_request))
+            .route("/slow", post(chat_slow));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test server");
+        let addr = listener.local_addr().expect("local addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn a_streamed_reply_is_collected_token_by_token() {
+        let base = serve_chat().await;
+        let stop = Notify::new();
+        let mut seen = Vec::new();
+        let outcome = stream_chat_core(
+            &Client::new(),
+            &format!("{base}/ok"),
+            &serde_json::json!({}),
+            &stop,
+            |t: &str| seen.push(t.to_string()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.text, "Hello");
+        assert_eq!(seen, vec!["Hel".to_string(), "lo".to_string()]);
+        assert_eq!(outcome.chunks, 2);
+        assert_eq!(outcome.server_tps, Some(12.5));
+        assert!(!outcome.stopped);
+    }
+
+    #[tokio::test]
+    async fn a_server_error_is_reported_with_its_message() {
+        let base = serve_chat().await;
+        let stop = Notify::new();
+        let err = stream_chat_core(
+            &Client::new(),
+            &format!("{base}/bad"),
+            &serde_json::json!({}),
+            &stop,
+            |_: &str| {},
+        )
+        .await
+        .err()
+        .expect("should fail");
+        match err {
+            StreamError::Server(detail) => {
+                assert!(detail.contains("400") && detail.contains("context size exceeded"))
+            }
+            StreamError::Unreachable(detail) => panic!("unexpected: {detail}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_dead_server_is_reported_as_unreachable() {
+        // Bind then drop a listener so the port is closed.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let stop = Notify::new();
+        let err = stream_chat_core(
+            &Client::new(),
+            &format!("http://127.0.0.1:{port}/v1/chat/completions"),
+            &serde_json::json!({}),
+            &stop,
+            |_: &str| {},
+        )
+        .await
+        .err()
+        .expect("should fail");
+        assert!(matches!(err, StreamError::Unreachable(_)));
+    }
+
+    #[tokio::test]
+    async fn stop_ends_generation_early_and_keeps_the_partial_text() {
+        let base = serve_chat().await;
+        let stop = Arc::new(Notify::new());
+        let stopper = stop.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            stopper.notify_one();
+        });
+        let started = Instant::now();
+        let outcome = stream_chat_core(
+            &Client::new(),
+            &format!("{base}/slow"),
+            &serde_json::json!({}),
+            &stop,
+            |_: &str| {},
+        )
+        .await
+        .unwrap();
+        assert!(outcome.stopped);
+        assert!(
+            outcome.chunks > 0 && outcome.chunks < 100,
+            "chunks: {}",
+            outcome.chunks
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn text_files_can_be_attached_but_binary_files_cannot() {
+        let dir = unique_dir("attach");
+        let text = dir.join("main.py");
+        std::fs::write(&text, "print('hi')\n").unwrap();
+        let file = read_text_file_internal(&text).await.unwrap();
+        assert_eq!(file.name, "main.py");
+        assert_eq!(file.content, "print('hi')\n");
+        assert!(!file.truncated);
+
+        let binary = dir.join("tool.bin");
+        std::fs::write(&binary, [0_u8, 1, 2, 3]).unwrap();
+        assert!(read_text_file_internal(&binary).await.is_err());
+
+        let big = dir.join("big.txt");
+        std::fs::write(&big, "a".repeat(MAX_ATTACH_CHARS + 500)).unwrap();
+        let big_file = read_text_file_internal(&big).await.unwrap();
+        assert!(big_file.truncated);
+        assert_eq!(big_file.content.chars().count(), MAX_ATTACH_CHARS);
+
+        assert!(read_text_file_internal(&dir).await.is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
