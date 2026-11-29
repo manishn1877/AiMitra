@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Send, X, Copy, Bot, User, Zap, Paperclip, RefreshCw, Loader2, AlertTriangle } from 'lucide-react'
+import { Send, X, Bot, User, Zap, Paperclip, RefreshCw, Loader2, AlertTriangle } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { cn } from '../lib/utils'
 import { useChat, type ChatTurn } from '../hooks/useChat'
 import { useChatStore, type ChatMessage } from '../lib/chatStore'
 import { MessageContent } from './MessageContent'
+import { CopyButton } from './CopyButton'
 import { buildPrompt, ramFit, type AttachedFile } from '../lib/chatTools'
 import type { ModelInfo } from '../lib/models'
 
@@ -120,10 +121,6 @@ export function ChatPanel({
     }
   }
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text)
-  }
-
   return (
     <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
       {/* Messages Area */}
@@ -180,13 +177,11 @@ export function ChatPanel({
                   </span>
                   {message.role === 'assistant' && (
                     <>
-                      <button
-                        onClick={() => copyToClipboard(message.content)}
-                        className="btn-ghost p-1.5 hover:bg-slate-200 dark:hover:bg-slate-700"
-                        title="Copy"
-                      >
-                        <Copy className="w-4 h-4" />
-                      </button>
+                      <CopyButton
+                        text={message.content}
+                        label="Copy reply"
+                        className="btn-ghost hover:bg-slate-200 dark:hover:bg-slate-700"
+                      />
                       {index === messages.length - 1 && !isGenerating && modelReady && (
                         <button
                           onClick={handleRegenerate}

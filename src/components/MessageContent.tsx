@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { Check, Copy, ExternalLink, Loader2, Play } from 'lucide-react'
+import { ExternalLink, Loader2, Play } from 'lucide-react'
 import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
+import { CopyButton } from './CopyButton'
 
 interface RunResult {
   stdout: string
@@ -14,22 +15,11 @@ interface RunResult {
 let runWarningAccepted = false
 
 function CodeBlock({ language, code }: { language: string; code: string }) {
-  const [copied, setCopied] = useState(false)
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<RunResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const runnable = runnableLanguage(language) !== null
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch (err) {
-      setError(`Could not copy: ${String(err)}`)
-    }
-  }
 
   const run = async () => {
     if (!runWarningAccepted) {
@@ -69,10 +59,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
       <div className="flex items-center justify-between bg-slate-800 px-3 py-1.5">
         <span className="font-mono text-xs text-slate-300">{language || 'code'}</span>
         <div className="flex items-center gap-1">
-          <button type="button" onClick={copy} className={buttonClass} title="Copy code">
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Copied' : 'Copy'}
-          </button>
+          <CopyButton text={code} label="Copy code" className={buttonClass} />
           <button type="button" onClick={openInEditor} className={buttonClass} title="Save and open in VS Code">
             <ExternalLink className="h-3.5 w-3.5" />
             VS Code
