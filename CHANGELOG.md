@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Two clear copy buttons: **Copy code** inside every code block (code only) and **Copy reply** under each message (the whole text: explanation and code). Both show "Copied" or "Copy failed".
+
 ## [0.2.0] - 2026-11-29
 
 ### Added
