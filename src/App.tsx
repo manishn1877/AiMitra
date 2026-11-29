@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { LayoutDashboard, Settings, Square, ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import { cn } from './lib/utils'
 import { MODEL_REGISTRY } from './lib/models'
@@ -15,6 +15,9 @@ export function App() {
   const [view, setView] = useState<View>('chat')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [currentModel, setCurrentModel] = useState('')
+  const loadingModelRef = useRef<string | null>(null)
+  const [loadingModel, setLoadingModel] = useState<string | null>(null)
+  const [totalRamGB, setTotalRamGB] = useState(0)
   const [downloadedModels, setDownloadedModels] = useState<string[]>([])
   const [downloadingModel, setDownloadingModel] = useState<string | null>(null)
   const [downloadProgress, setDownloadProgress] = useState(0)
@@ -33,8 +36,11 @@ export function App() {
         invoke<{ model: string; theme: string }>('get_settings'),
       ])
       setDownloadedModels(models)
-      // A saved preference does not mean llama-server is running.
-      setCurrentModel('')
+      invoke<{ ramGb: number }>('get_system_info')
+        .then((info) => setTotalRamGB(info.ramGb ?? 0))
+        .catch(() => setTotalRamGB(0))
+      // A saved preference does not mean llama-server is running; ask the backend.
+      setCurrentModel((await invoke<string | null>('get_active_model')) ?? '')
       setTheme(settings.theme as 'light' | 'dark' | 'system')
       const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
       applyTheme(settings.theme as 'light' | 'dark' | 'system', systemTheme)
@@ -73,11 +79,18 @@ export function App() {
       const unlistenComplete = await listen('model:download_complete', (event) => {
         const { modelId, success } = event.payload as { modelId: string; success: boolean }
         if (success) {
-          // Downloaded is not the same as loaded; activation is a separate step.
+          // Downloaded does not mean loaded, so activate it right away. If a reply is being
+          // generated or another model is loading, the user can pick it from the list instead.
           refreshDownloadedModels()
+          void handleModelChange(modelId, { automatic: true })
         }
       })
+      // The backend unloads the model on idle, on minimize, or if llama-server dies.
+      const unlistenUnloaded = await listen('model:unloaded', () => {
+        setCurrentModel('')
+      })
       return () => {
+        unlistenUnloaded()
         unlistenStarted()
         unlistenProgress()
         unlistenError()
@@ -119,8 +132,11 @@ export function App() {
     }
   }
 
-  const handleModelChange = async (modelId: string) => {
+  const handleModelChange = async (modelId: string, options?: { automatic?: boolean }) => {
+    if (loadingModelRef.current) return
+    loadingModelRef.current = modelId
     // load_model unloads the previous model before starting the new one.
+    setLoadingModel(modelId)
     setCurrentModel('')
     try {
       await invoke('load_model', { modelId })
@@ -131,7 +147,19 @@ export function App() {
       await invoke('save_settings', { settings: { ...settings, model: modelId } })
     } catch (err) {
       console.error('Failed to load model:', err)
-      window.alert(`Could not activate this model: ${String(err)}`)
+      // The previous model may still be running if the load was refused up front.
+      try {
+        setCurrentModel((await invoke<string | null>('get_active_model')) ?? '')
+      } catch {
+        setCurrentModel('')
+      }
+      const prefix = options?.automatic
+        ? 'The download finished, but the model could not start'
+        : 'Could not activate this model'
+      window.alert(`${prefix}: ${String(err)}`)
+    } finally {
+      loadingModelRef.current = null
+      setLoadingModel(null)
     }
   }
 
@@ -238,7 +266,14 @@ export function App() {
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Stay mounted so the draft and any running reply survive switching pages. */}
           <div className={cn('flex-1 min-h-0 flex-col overflow-hidden', view === 'chat' ? 'flex' : 'hidden')}>
-            <ChatPanel />
+            <ChatPanel
+              models={MODEL_REGISTRY.filter((m) => downloadedModels.includes(m.id))}
+              currentModel={currentModel}
+              loadingModel={loadingModel}
+              onModelChange={(id) => void handleModelChange(id)}
+              onOpenModels={() => setView('models')}
+              totalRamGB={totalRamGB}
+            />
           </div>
           {view === 'models' && (
             <div className="flex-1 overflow-y-auto p-6">
@@ -251,7 +286,7 @@ export function App() {
                 </div>
                 <ModelSelector
                   currentModel={currentModel}
-                  onModelChange={handleModelChange}
+                  onModelChange={(id) => void handleModelChange(id)}
                   onModelDelete={handleModelDelete}
                   downloadedModels={downloadedModels}
                   downloadingModel={downloadingModel}
