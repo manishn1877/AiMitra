@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Send, X, Copy, Bot, User, Zap } from 'lucide-react'
 import { cn } from '../lib/utils'
-import { useCompletions } from '../hooks/useCompletions'
+import { useChat } from '../hooks/useChat'
 import { useChatStore, type ChatMessage } from '../lib/chatStore'
 import { MessageContent } from './MessageContent'
 
@@ -12,14 +12,10 @@ export function ChatPanel() {
     (s) => s.conversations.find((c) => c.id === s.activeId)?.messages ?? EMPTY_MESSAGES,
   )
   const addMessage = useChatStore((s) => s.addMessage)
-  // The run that is currently waiting for the model. Cleared by Stop so a late
-  // reply from a stopped request is not added to the chat.
-  const activeRunRef = useRef<{ conversationId: string | null } | null>(null)
   const [input, setInput] = useState('')
-  const [isGenerating, setIsGenerating] = useState(false)
-  const [currentResponse, setCurrentResponse] = useState('')
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const { send, stop, isGenerating, streamingText: currentResponse, error } = useChat()
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -29,74 +25,36 @@ export function ChatPanel() {
     scrollToBottom()
   }, [messages, currentResponse, scrollToBottom])
 
-  const { generate, stop, error } = useCompletions({
-    onToken: (token) => {
-      setCurrentResponse(prev => prev + token)
-    },
-    onComplete: (response) => {
-      const run = activeRunRef.current
-      if (run && response.done) {
-        const answer = response.text || currentResponse
-        if (answer.trim()) {
-          addMessage(run.conversationId, {
-            role: 'assistant',
-            content: answer,
-            timing: response.timing,
-          })
-        }
-      }
-      // Always unlock the composer when the backend finishes, even if it
-      // returns an empty or incomplete response.
-      activeRunRef.current = null
-      setCurrentResponse('')
-      setIsGenerating(false)
-    },
-    onError: (err) => {
-      console.error('Generation error:', err)
-      activeRunRef.current = null
-      setIsGenerating(false)
-    },
-  })
-
   const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault()
     if (!input.trim() || isGenerating) return
 
     const prompt = input.trim()
-    // Build context from recent messages (before adding the new one).
-    const context = messages
-      .slice(-6)
-      .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
-      .join('\n\n')
-    const fullPrompt = `${context}${context ? '\n\n' : ''}User: ${prompt}\n\nAssistant:`
-
+    // The whole conversation goes to the backend, which applies the model's chat template
+    // and trims the oldest messages to fit the context window.
+    const history = messages.map((m) => ({ role: m.role, content: m.content }))
     const conversationId = addMessage(useChatStore.getState().activeId, {
       role: 'user',
       content: prompt,
     })
-    activeRunRef.current = { conversationId }
-    setIsGenerating(true)
     setInput('')
 
-    await generate({
-      prompt: fullPrompt,
-      max_tokens: 2048,
-      temperature: 0.2,
-      top_p: 0.95,
-      stop: ['User:', 'Human:'],
-      stream: true,
-    })
+    const result = await send([...history, { role: 'user', content: prompt }])
+    if (result && result.text.trim()) {
+      addMessage(conversationId, {
+        role: 'assistant',
+        content: result.stopped ? `${result.text}\n\n[stopped]` : result.text,
+        timing: {
+          prompt_ms: 0,
+          generation_ms: result.generationMs,
+          tokens_per_second: result.tokensPerSecond,
+        },
+      })
+    }
   }
 
   const handleStop = () => {
     stop()
-    const run = activeRunRef.current
-    activeRunRef.current = null
-    if (run && currentResponse) {
-      addMessage(run.conversationId, { role: 'assistant', content: `${currentResponse} [stopped]` })
-    }
-    setCurrentResponse('')
-    setIsGenerating(false)
   }
 
   const copyToClipboard = (text: string) => {
@@ -181,14 +139,14 @@ export function ChatPanel() {
         ))}
 
         {/* Streaming response */}
-        {isGenerating && currentResponse && (
+        {isGenerating && (
           <div className="flex gap-3 animate-in">
             <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0">
               <Bot className="w-4 h-4 text-slate-600 dark:text-slate-400" />
             </div>
             <div className="flex-1">
               <div className="bg-slate-100 dark:bg-slate-800 rounded-2xl p-4 max-w-[85%] rounded-tl-sm">
-                <pre className="whitespace-pre-wrap text-sm font-mono leading-relaxed">{currentResponse}<span className="animate-pulse text-brand-500">█</span></pre>
+                <pre className="whitespace-pre-wrap text-sm font-mono leading-relaxed">{currentResponse || 'Thinking…'}<span className="animate-pulse text-brand-500">█</span></pre>
               </div>
             </div>
           </div>
@@ -202,7 +160,7 @@ export function ChatPanel() {
         <div className="border-t border-red-200 dark:border-red-800 p-3 bg-red-50 dark:bg-red-900/20">
           <div className="flex items-center gap-2 text-red-700 dark:text-red-300 text-sm">
             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd"/></svg>
-            {error.message}
+            {error}
           </div>
         </div>
       )}
