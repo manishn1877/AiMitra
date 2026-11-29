@@ -59,6 +59,10 @@ export function ChatPanel({
   const [previewDismissed, setPreviewDismissed] = useState(false)
   const chatTitle = useChatStore((s) => s.conversations.find((c) => c.id === s.activeId)?.title ?? 'project')
 
+  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const { send, stop, isGenerating, streamingText: currentResponse, error } = useChat()
+
   // The web page being written (while streaming) or the last finished reply that has one.
   const lastReply = [...messages].reverse().find((m) => m.role === 'assistant')?.content ?? ''
   const previewHtml = buildPreviewHtml(
@@ -66,9 +70,6 @@ export function ChatPanel({
       ? collectProjectFiles(currentResponse, { live: true })
       : collectProjectFiles(lastReply),
   )
-  const messagesEndRef = useRef<HTMLDivElement>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const { send, stop, isGenerating, streamingText: currentResponse, error } = useChat()
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
