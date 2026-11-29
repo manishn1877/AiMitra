@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Multi-file projects.** When a reply contains several files (the file name is read from the code fence, a first-line comment or the line above), a bar appears under it: **Save project** (to Documents/AiMitra Projects), **Open in VS Code** (the whole folder) and **Run** (Python, JavaScript, Java, Go, C, C++, PowerShell in a terminal window; web pages open in your browser).
+- **Live preview.** A side panel renders the web page being written (HTML with its CSS and JavaScript) and updates while the reply streams. It runs in a sandboxed frame.
+- The assistant is now told to name every file in its code fences.
+
+### Added
 - **Terminal button** on Python and JavaScript code blocks: runs the code in its own console window (Windows), so programs that ask for typed input, such as a calculator, work.
 - **After each reply** options under the message box: *Open in VS Code* and *Run code*. Both are off by default; turning on *Run code* asks for confirmation. The output is posted into the chat, and programs that need keyboard input open in a terminal window instead.
 

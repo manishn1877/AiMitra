@@ -6,6 +6,9 @@ import { cn } from '../lib/utils'
 import { useChat, type ChatTurn } from '../hooks/useChat'
 import { useChatStore, type ChatMessage } from '../lib/chatStore'
 import { MessageContent } from './MessageContent'
+import { ProjectBar } from './ProjectBar'
+import { LivePreview } from './LivePreview'
+import { buildPreviewHtml, collectProjectFiles } from '../lib/projectFiles'
 import { CopyButton } from './CopyButton'
 import { buildPrompt, formatRunOutput, needsKeyboard, ramFit, type AttachedFile, type RunOutput } from '../lib/chatTools'
 import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
@@ -15,6 +18,12 @@ import type { ModelInfo } from '../lib/models'
 const EMPTY_MESSAGES: ChatMessage[] = []
 
 const MAX_ATTACHMENTS = 3
+
+/** The Save / Open in VS Code / Run bar, shown under replies that contain several files. */
+function MessageProject({ content, title }: { content: string; title: string }) {
+  const files = collectProjectFiles(content)
+  return files.length > 0 ? <ProjectBar files={files} title={title} /> : null
+}
 
 interface ChatPanelProps {
   /** Models that are downloaded and can be switched to. */
@@ -47,6 +56,16 @@ export function ChatPanel({
   const [input, setInput] = useState('')
   const [attachments, setAttachments] = useState<AttachedFile[]>([])
   const [attachError, setAttachError] = useState<string | null>(null)
+  const [previewDismissed, setPreviewDismissed] = useState(false)
+  const chatTitle = useChatStore((s) => s.conversations.find((c) => c.id === s.activeId)?.title ?? 'project')
+
+  // The web page being written (while streaming) or the last finished reply that has one.
+  const lastReply = [...messages].reverse().find((m) => m.role === 'assistant')?.content ?? ''
+  const previewHtml = buildPreviewHtml(
+    isGenerating
+      ? collectProjectFiles(currentResponse, { live: true })
+      : collectProjectFiles(lastReply),
+  )
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { send, stop, isGenerating, streamingText: currentResponse, error } = useChat()
@@ -125,6 +144,7 @@ export function ChatPanel({
       content: prompt,
     })
     setInput('')
+    setPreviewDismissed(false)
     setAttachments([])
     setAttachError(null)
 
@@ -164,7 +184,8 @@ export function ChatPanel({
   }
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+    <div className="flex flex-1 min-h-0 overflow-hidden">
+    <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
       {/* Messages Area */}
       <div className="flex-1 overflow-y-auto p-4 space-y-6 scrollbar-thin">
         {messages.length === 0 && !isGenerating && (
@@ -213,6 +234,7 @@ export function ChatPanel({
                   : 'bg-slate-100 dark:bg-slate-800 mr-auto text-slate-900 dark:text-slate-100 rounded-tl-sm'
               )}>
                 <MessageContent content={message.content} />
+                {message.role === 'assistant' && <MessageProject content={message.content} title={chatTitle} />}
                 <div className="flex items-center justify-end gap-2 mt-2">
                   <span className="text-xs text-slate-500 dark:text-slate-400">
                     {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -426,6 +448,10 @@ export function ChatPanel({
           Press <kbd className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded text-slate-700 dark:text-slate-300">Enter</kbd> to send, <kbd className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded text-slate-700 dark:text-slate-300">Shift+Enter</kbd> for new line
         </p>
       </form>
+    </div>
+    {previewHtml && !previewDismissed && (
+      <LivePreview html={previewHtml} generating={isGenerating} onClose={() => setPreviewDismissed(true)} />
+    )}
     </div>
   )
 }
