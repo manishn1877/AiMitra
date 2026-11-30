@@ -65,7 +65,7 @@ pub async fn ws_list_projects() -> Result<Vec<ProjectEntry>, String> {
                 }
             }
         }
-        items.sort_by(|a, b| b.0.cmp(&a.0));
+        items.sort_by_key(|item| std::cmp::Reverse(item.0));
         Ok(items.into_iter().map(|(_, p)| p).collect())
     })
     .await
@@ -202,6 +202,7 @@ pub async fn ws_git_commit(dir: String, message: String) -> Result<String, Strin
 pub struct DevServer {
     stop: Arc<Notify>,
     /// Process id of the running command (0 until it has started); used to kill it on quit.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pid: Arc<AtomicU32>,
     dir: String,
 }
