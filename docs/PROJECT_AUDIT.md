@@ -26,8 +26,8 @@ Priorities: **P0** critical security/data-loss/app-breaking, **P1** essential fu
 None known to be broken by automated checks. Unknown until run on real hardware (see section 9).
 
 ## 3. Incomplete functionality
-- P1 Model SHA-256 values are empty, so integrity relies on size/magic only.
-- P1 No download **resume** (a failed 2 GB download restarts), no automatic retry.
+- ~~P1 Model SHA-256 values are empty~~ Partly fixed: the registry values are still empty (cannot be fetched from this environment), but the download now verifies the SHA-256 that Hugging Face publishes in `x-linked-etag`, best effort.
+- ~~P1 No download resume or retry~~ Fixed: range-request resume and 3 automatic attempts (tested with a flaky test server). *Unverified against the real Hugging Face CDN.*
 - P2 `/v1/completions` is not streaming-tested and has no request validation limits; there is no `/v1/chat/completions` on the local API.
 - P2 Java projects only run single files; no dev-server (`npm run dev`) management.
 - P2 Markdown is not rendered (text plus code blocks only); no syntax highlighting.

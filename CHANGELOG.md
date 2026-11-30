@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Downloads resume and retry.** An interrupted model download keeps its partial file and continues from where it stopped (HTTP range requests), with up to 3 automatic attempts; pressing download again also resumes. Errors that cannot be fixed by retrying (login pages, wrong file, bad checksum) still delete the partial file.
+- **Checksum from the origin.** When the registry has no SHA-256 for a model, the SHA-256 that Hugging Face publishes for the file (`x-linked-etag`) is checked after the download.
+
 ### Security
 - The local API no longer allows access from web pages: wildcard CORS removed, requests with an `Origin` header or a non-loopback `Host` header are refused (protects against drive-by and DNS-rebinding use of your model).
 - Quitting AiMitra now stops llama-server instead of leaving it running in the background.
