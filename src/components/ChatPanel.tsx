@@ -10,9 +10,11 @@ import { ProjectBar } from './ProjectBar'
 import { LivePreview } from './LivePreview'
 import { buildPreviewHtml, collectProjectFiles } from '../lib/projectFiles'
 import { CopyButton } from './CopyButton'
-import { buildPrompt, formatRunOutput, needsKeyboard, ramFit, type AttachedFile, type RunOutput } from '../lib/chatTools'
+import { buildPrompt, formatRunOutput, needsKeyboard, ramFit, referencesFooter, withProjectContext, type AttachedFile, type RunOutput } from '../lib/chatTools'
 import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
 import { usePrefs } from '../lib/prefs'
+import { fetchProjectContext, useProjectStore } from '../lib/projectStore'
+import { ProjectChip } from './ProjectChip'
 import type { ModelInfo } from '../lib/models'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
@@ -81,12 +83,25 @@ export function ChatPanel({
 
   const modelReady = Boolean(currentModel) && !loadingModel
 
+  // Re-open the remembered project folder once when the chat first appears.
+  const restoreProject = useProjectStore((s) => s.restore)
+  useEffect(() => {
+    void restoreProject()
+  }, [restoreProject])
+
+  /** Sends the conversation; `question` is the newest user text, used to look up project code. */
   const runReply = async (conversationId: string, turns: ChatTurn[]) => {
-    const result = await send(turns)
+    const last = turns[turns.length - 1]
+    const found = last && last.role === 'user' ? await fetchProjectContext(last.content) : null
+    const sent = found
+      ? [...turns.slice(0, -1), { role: 'user' as const, content: withProjectContext(last.content, found.context) }]
+      : turns
+    const result = await send(sent)
     if (result && result.text.trim()) {
+      const footer = result.stopped ? '' : referencesFooter(found?.references ?? [])
       addMessage(conversationId, {
         role: 'assistant',
-        content: result.stopped ? `${result.text}\n\n[stopped]` : result.text,
+        content: result.stopped ? `${result.text}\n\n[stopped]` : `${result.text}${footer}`,
         timing: {
           prompt_ms: 0,
           generation_ms: result.generationMs,
@@ -374,6 +389,7 @@ export function ChatPanel({
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
+          <ProjectChip />
           <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
             <span>After each reply:</span>
             <label className="flex items-center gap-1">

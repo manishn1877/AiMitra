@@ -80,3 +80,18 @@ test('programs that wait for typing are detected', () => {
   assert.equal(needsKeyboard('javascript', "const rl = require('readline')"), true)
   assert.equal(needsKeyboard('javascript', 'console.log(1)'), false)
 })
+
+import { referencesFooter, withProjectContext } from './chatTools'
+
+test('project context goes after the question', () => {
+  const text = withProjectContext('Where is login?', '### a.ts:1-5\ncode')
+  assert.ok(text.startsWith('Where is login?'))
+  assert.ok(text.includes('### a.ts:1-5'))
+  assert.equal(withProjectContext('Hi', null), 'Hi')
+  assert.equal(withProjectContext('Hi', '  '), 'Hi')
+})
+
+test('searched files are listed as evidence', () => {
+  assert.equal(referencesFooter([]), '')
+  assert.equal(referencesFooter(['a.ts:1-40', 'b.py:3-9']), '\n\n**Searched project files:** `a.ts:1-40`, `b.py:3-9`')
+})

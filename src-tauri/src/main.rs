@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+mod project_index;
+
 use axum::{
     body::Body,
     extract::{Request, State as AxumState},
@@ -196,6 +198,8 @@ struct AppState {
     active_generations: AtomicUsize,
     /// Serialises load_model so two clicks cannot start two llama-server processes.
     load_lock: tokio::sync::Mutex<()>,
+    /// The project folder the user chose for project-aware chat.
+    project: parking_lot::Mutex<Option<project_index::ProjectIndex>>,
 }
 
 impl AppState {
@@ -228,6 +232,7 @@ impl AppState {
             generation: Mutex::new(None),
             active_generations: AtomicUsize::new(0),
             load_lock: tokio::sync::Mutex::new(()),
+            project: Mutex::new(None),
         })
     }
 }
@@ -2615,6 +2620,118 @@ async fn run_project(dir: String, entry: String) -> Result<String, String> {
     }
 }
 
+// ============================================================================
+// Project intelligence (project-aware chat)
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectSummaryDto {
+    root: String,
+    name: String,
+    files: usize,
+    chunks: usize,
+    bytes: u64,
+    languages: Vec<(String, usize)>,
+    frameworks: Vec<String>,
+    key_files: Vec<String>,
+    skipped: usize,
+    truncated: bool,
+}
+
+impl From<project_index::Summary> for ProjectSummaryDto {
+    fn from(s: project_index::Summary) -> Self {
+        Self {
+            root: s.root,
+            name: s.name,
+            files: s.files,
+            chunks: s.chunks,
+            bytes: s.bytes,
+            languages: s.languages,
+            frameworks: s.frameworks,
+            key_files: s.key_files,
+            skipped: s.skipped,
+            truncated: s.truncated,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectContextDto {
+    /// Text to add to the question: overview plus relevant code with line numbers.
+    context: String,
+    /// The "path:start-end" references that were included.
+    references: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectRefreshDto {
+    summary: ProjectSummaryDto,
+    added: usize,
+    changed: usize,
+    removed: usize,
+}
+
+/// Scans the chosen folder (never the whole drive) and keeps the index in memory.
+#[tauri::command]
+async fn index_project(
+    state: State<'_, Arc<AppState>>,
+    dir: String,
+) -> Result<ProjectSummaryDto, String> {
+    let path = PathBuf::from(dir);
+    let index = tokio::task::spawn_blocking(move || project_index::ProjectIndex::build(&path))
+        .await
+        .map_err(|e| format!("Indexing stopped unexpectedly: {e}"))??;
+    let summary = ProjectSummaryDto::from(index.summary());
+    *state.project.lock() = Some(index);
+    Ok(summary)
+}
+
+/// Picks up added, changed and removed files without rebuilding everything.
+#[tauri::command]
+async fn refresh_project(state: State<'_, Arc<AppState>>) -> Result<ProjectRefreshDto, String> {
+    let state_arc = state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let mut guard = state_arc.project.lock();
+        let index = guard.as_mut().ok_or("No project folder is selected.")?;
+        let stats = index.refresh();
+        Ok(ProjectRefreshDto {
+            summary: index.summary().into(),
+            added: stats.added,
+            changed: stats.changed,
+            removed: stats.removed,
+        })
+    })
+    .await
+    .map_err(|e| format!("Refreshing stopped unexpectedly: {e}"))?
+}
+
+/// The code from the project that is relevant to a question (empty when no project is selected).
+#[tauri::command]
+async fn project_context(
+    state: State<'_, Arc<AppState>>,
+    query: String,
+    max_chars: Option<usize>,
+) -> Result<Option<ProjectContextDto>, String> {
+    let limit = max_chars.unwrap_or(6000).clamp(1500, 20_000);
+    let guard = state.project.lock();
+    Ok(guard.as_ref().map(|index| {
+        let (context, references) = index.context_for(&query, limit);
+        ProjectContextDto {
+            context,
+            references,
+        }
+    }))
+}
+
+#[tauri::command]
+async fn clear_project(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    *state.project.lock() = None;
+    Ok(())
+}
+
 fn extension_for(language: &str) -> &'static str {
     match language.trim().to_ascii_lowercase().as_str() {
         "python" | "py" | "python3" => "py",
@@ -3249,6 +3366,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             save_project,
             open_project_in_vscode,
             run_project,
+            index_project,
+            refresh_project,
+            project_context,
+            clear_project,
         ])
         .build(tauri::generate_context!())
         .map_err(|e| {

@@ -87,3 +87,18 @@ export function needsKeyboard(language: string, code: string): boolean {
   if (lang === 'python' || lang === 'py' || lang === 'python3') return /(^|[^\w.])input\s*\(/.test(code)
   return /\breadline\b|\bprompt\s*\(|process\.stdin/.test(code)
 }
+
+/**
+ * What the model receives for a question about a selected project: the question first (so it
+ * survives if the backend has to shorten the message), then the project code.
+ */
+export function withProjectContext(prompt: string, context: string | null | undefined): string {
+  if (!context || !context.trim()) return prompt
+  return `${prompt}\n\n---\nContext from the user's project folder. Answer from these files. Name the file and line numbers you rely on. If the answer is not in them, say so instead of guessing.\n${context.trim()}`
+}
+
+/** A line listing the files that were searched, added under the reply as evidence. */
+export function referencesFooter(references: string[]): string {
+  if (references.length === 0) return ''
+  return `\n\n**Searched project files:** ${references.map((r) => `\`${r}\``).join(', ')}`
+}

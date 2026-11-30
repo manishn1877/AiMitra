@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Ask about a project.** Pick a folder under the message box ("Ask about a project") and questions are answered from its files. AiMitra scans the folder (skipping `node_modules`, build output, `.git`, secrets such as `.env` and key files, binary and very large files, and never following symbolic links), keeps a local search index (BM25 over overlapping code chunks, with identifier-aware matching and file-name/symbol bonuses) and adds the most relevant code, with real line numbers, to your question. Replies list the files that were searched. Changed files are picked up automatically before each question. Nothing leaves your computer. For small models only about 3,000 characters of project code are added per question.
+
 ### Changed
 - **Downloads resume and retry.** An interrupted model download keeps its partial file and continues from where it stopped (HTTP range requests), with up to 3 automatic attempts; pressing download again also resumes. Errors that cannot be fixed by retrying (login pages, wrong file, bad checksum) still delete the partial file.
 - **Checksum from the origin.** When the registry has no SHA-256 for a model, the SHA-256 that Hugging Face publishes for the file (`x-linked-etag`) is checked after the download.

@@ -12,13 +12,14 @@ Goal: verified, professional 1.0. Master directive: see the user's attached brie
 - Use `gh api` REST for PRs/merges (GraphQL and MCP create-PR are blocked). Tag pushes are blocked: release by
   pushing a branch `release/vX.Y.Z` (workflow `release.yml`). Repo description/topics could not be set via API.
 - Stop-hook "unpushed commits" messages after squash merges are stale; check `git ls-remote` + `git cherry`.
+- `rustc`, `cargo-clippy`, `rustfmt` ARE installed locally: std-only modules can be compiled/tested/clippy'd with `rustc --edition 2021 --test file.rs` and `clippy-driver -D warnings`. Full crate cannot build (no registry).
 - Local `tsc` is unreliable (node_modules incomplete); trust CI.
 - No accounts/credentials for X, Reddit, dev.to, WinGet, signing certificates. Do not ask for passwords in chat.
 
 ## Version / state
 - Released: v0.2.0 (GitHub Release with Windows .exe/.msi). `main` has more (see changelog Unreleased).
 - Latest `main` commit when this file was written: `8151e9a` (PR #56).
-- Latest merged: #58 (`d322769`) local API hardening + audit. Open work branch: `feat/download-integrity`.
+- Latest merged: #59 (`67aadfb`) download resume/retry. Open work branch: `feat/project-intelligence`.
 
 ## Done (verified by CI unless noted)
 - [x] Download validation, atomic downloads, cancellation (#41)
@@ -29,14 +30,15 @@ Goal: verified, professional 1.0. Master directive: see the user's attached brie
 - [x] Engine auto-install (Windows), LICENSE (MIT), release workflow, docs, v0.2.0 release (#52, #53)
 - [x] Copy code / Copy reply (#54); Terminal button + auto open/run (#55); multi-file projects + live preview (#56)
 - [x] docs/PROJECT_AUDIT.md; local API hardening S1 + llama-server stop on exit S2 (#58)
-- [-] Download resume/retry + origin SHA-256 check (branch feat/download-integrity; merge when CI green)
+- [x] Download resume/retry + origin SHA-256 check (#59)
+- [-] Project Intelligence v1 (`src-tauri/src/project_index.rs`, std-only, 9 tests also run locally with `rustc --test`; commands index_project/refresh_project/project_context/clear_project; UI chip + context injection). Branch feat/project-intelligence.
 
 ## Not verified on real hardware (needs the maintainer)
 Installer on clean Windows, engine download/unpack, model download + auto-activate, streaming UI, Stop,
 terminal windows, auto-run, project run, live preview, minimize/idle unload, quit kills llama-server.
 
 ## Not started
-Project Intelligence Engine; file explorer/editor; Git panel; Agent Mode; Markdown rendering; syntax highlighting;
+Project Intelligence v2 (embeddings, Tree-sitter, import graph); file explorer/editor; Git panel; Agent Mode; Markdown rendering; syntax highlighting;
 CSP; module split of `main.rs`; model SHA-256 values; download resume/retry; benchmarks; website;
 WinGet/Choco/Scoop; Linux/macOS packages; VS Code extension; docs/ARCHITECTURE, INSTALLATION, USER_GUIDE,
 MODEL_GUIDE, TROUBLESHOOTING, DEVELOPMENT, ROADMAP, RELEASE_CHECKLIST, DISTRIBUTION, FINAL_PROJECT_REPORT.
@@ -50,7 +52,7 @@ CI on `main` @ 8151e9a: Frontend, Backend (fmt, clippy -D warnings, build, tests
 Rust tests: about 40 in `main.rs`; TS tests: `src/lib/*.test.ts` (18 passing locally with tsc+node).
 
 ## Next tasks (in order)
-1. Merge feat/download-integrity when its 4 checks pass.
+1. Merge feat/project-intelligence when its 4 checks pass.
 2. Optional: pin real SHA-256 values in the registry (needs the actual hashes; do not guess).
 4. Split `main.rs` into modules incrementally (start with `runner`, `projects`, `api`).
 5. Minimal Project Intelligence (folder scan, exclusions, keyword index, retrieval with file:line evidence).

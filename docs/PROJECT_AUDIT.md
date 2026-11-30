@@ -34,7 +34,7 @@ None known to be broken by automated checks. Unknown until run on real hardware 
 - P3 `ENHANCEMENT_PLAN.md`, `eval/`, `skills/`, `plugins/` are placeholders from earlier work.
 
 ## 4. Missing functionality (from the 1.0 directive)
-Project Intelligence Engine (index, search, retrieval), file explorer/editor, Git integration, Agent Mode,
+Project Intelligence Engine: **first version added** (folder scan, exclusions, symbols, BM25 search, incremental refresh; no embeddings/Tree-sitter yet). Still missing: file explorer/editor, Git integration, Agent Mode,
 code review/test generation, model benchmarks, PDF/image/voice input, VS Code extension, model licence display,
 macOS/Linux installers, website. None started.
 
