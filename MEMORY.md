@@ -58,3 +58,8 @@ Rust tests: about 40 in `main.rs`; TS tests: `src/lib/*.test.ts` (18 passing loc
 5. Minimal Project Intelligence (folder scan, exclusions, keyword index, retrieval with file:line evidence).
 6. Markdown rendering + syntax highlighting; docs set from the directive.
 Recommended command at session start: `git fetch && git log --oneline origin/main -5 && gh api repos/manishn1877/AiMitra/pulls?state=open`.
+
+## Update: markdown & highlighting
+- `src/lib/markdown.ts`, `src/lib/highlight.ts` (+ tests) wired into `MessageContent.tsx`. No new deps. Not yet verified visually in the real app.
+- Previous open branch `feat/project-intelligence` is merged (#60); ignore stale hook warnings about it.
+- Next: split `main.rs` into modules incrementally; then explorer/editor/Git panel.

@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Markdown rendering in chat replies (headings, bold/italic, inline code, lists, quotes, rules). Built in-house; output is rendered as React elements, never raw HTML, and only http(s) links are recognised (shown with the address visible).
+- Syntax highlighting in code blocks (JS/TS, Python, Java/C#/Kotlin, C/C++, Rust, Go, shell, SQL) with no new dependencies.
+
+### Added
 - **Ask about a project.** Pick a folder under the message box ("Ask about a project") and questions are answered from its files. AiMitra scans the folder (skipping `node_modules`, build output, `.git`, secrets such as `.env` and key files, binary and very large files, and never following symbolic links), keeps a local search index (BM25 over overlapping code chunks, with identifier-aware matching and file-name/symbol bonuses) and adds the most relevant code, with real line numbers, to your question. Replies list the files that were searched. Changed files are picked up automatically before each question. Nothing leaves your computer. For small models only about 3,000 characters of project code are added per question.
 
 ### Changed

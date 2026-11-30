@@ -3,12 +3,103 @@ import { invoke } from '@tauri-apps/api/core'
 import { ExternalLink, Loader2, Play, Terminal } from 'lucide-react'
 import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
 import { CopyButton } from './CopyButton'
+import { highlight, type TokenKind } from '../lib/highlight'
+import { parseMarkdown, type Inline } from '../lib/markdown'
 
 interface RunResult {
   stdout: string
   stderr: string
   exitCode: number | null
   timedOut: boolean
+}
+
+const TOKEN_CLASS: Record<TokenKind, string> = {
+  plain: '',
+  comment: 'text-slate-500 italic',
+  string: 'text-emerald-300',
+  number: 'text-amber-300',
+  keyword: 'text-sky-300',
+}
+
+function InlineNodes({ nodes }: { nodes: Inline[] }) {
+  return (
+    <>
+      {nodes.map((n, i) => {
+        switch (n.type) {
+          case 'text':
+            return <span key={i}>{n.text}</span>
+          case 'code':
+            return (
+              <code key={i} className="rounded bg-slate-200 px-1 py-0.5 font-mono text-[0.85em] dark:bg-slate-700">
+                {n.text}
+              </code>
+            )
+          case 'strong':
+            return (
+              <strong key={i}>
+                <InlineNodes nodes={n.children} />
+              </strong>
+            )
+          case 'em':
+            return (
+              <em key={i}>
+                <InlineNodes nodes={n.children} />
+              </em>
+            )
+          case 'link':
+            // Shown as text with the address visible; opening is the user's choice.
+            return (
+              <span key={i} className="text-blue-600 underline dark:text-blue-400" title={n.href}>
+                {n.text} ({n.href})
+              </span>
+            )
+        }
+      })}
+    </>
+  )
+}
+
+function Markdown({ text }: { text: string }) {
+  return (
+    <>
+      {parseMarkdown(text).map((b, i) => {
+        switch (b.type) {
+          case 'heading':
+            return (
+              <p key={i} className={`my-2 font-semibold ${b.level <= 2 ? 'text-base' : ''}`}>
+                <InlineNodes nodes={b.children} />
+              </p>
+            )
+          case 'paragraph':
+            return (
+              <p key={i} className="my-2 whitespace-pre-wrap break-words">
+                <InlineNodes nodes={b.children} />
+              </p>
+            )
+          case 'list': {
+            const Tag = b.ordered ? 'ol' : 'ul'
+            return (
+              <Tag key={i} className={`my-2 ml-5 ${b.ordered ? 'list-decimal' : 'list-disc'}`}>
+                {b.items.map((item, j) => (
+                  <li key={j}>
+                    <InlineNodes nodes={item} />
+                  </li>
+                ))}
+              </Tag>
+            )
+          }
+          case 'quote':
+            return (
+              <blockquote key={i} className="my-2 border-l-4 border-slate-400 pl-3 text-slate-600 dark:text-slate-300">
+                <InlineNodes nodes={b.children} />
+              </blockquote>
+            )
+          case 'rule':
+            return <hr key={i} className="my-3 border-slate-300 dark:border-slate-600" />
+        }
+      })}
+    </>
+  )
 }
 
 // Ask once per app session, not on every click.
@@ -100,7 +191,15 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
         </div>
       </div>
       <pre className="overflow-x-auto p-3 text-sm leading-relaxed text-slate-100">
-        <code>{code}</code>
+        <code>
+          {highlight(code, language).map((t, i) =>
+            t.kind === 'plain' ? t.text : (
+              <span key={i} className={TOKEN_CLASS[t.kind]}>
+                {t.text}
+              </span>
+            ),
+          )}
+        </code>
       </pre>
 
       {(result || error || notice) && (
@@ -135,8 +234,8 @@ export function MessageContent({ content }: { content: string }) {
         part.type === 'code' ? (
           <CodeBlock key={i} language={part.language} code={part.code} />
         ) : (
-          <div key={i} className="whitespace-pre-wrap break-words">
-            {part.text}
+          <div key={i} className="break-words">
+            <Markdown text={part.text} />
           </div>
         ),
       )}
