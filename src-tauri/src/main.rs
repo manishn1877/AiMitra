@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 mod project_index;
+mod workspace;
+mod workspace_commands;
 
 use axum::{
     body::Body,
@@ -200,6 +202,8 @@ struct AppState {
     load_lock: tokio::sync::Mutex<()>,
     /// The project folder the user chose for project-aware chat.
     project: parking_lot::Mutex<Option<project_index::ProjectIndex>>,
+    /// The dev server started from the Workspace tab (only one at a time).
+    dev_server: parking_lot::Mutex<Option<workspace_commands::DevServer>>,
 }
 
 impl AppState {
@@ -233,6 +237,7 @@ impl AppState {
             active_generations: AtomicUsize::new(0),
             load_lock: tokio::sync::Mutex::new(()),
             project: Mutex::new(None),
+            dev_server: Mutex::new(None),
         })
     }
 }
@@ -3370,6 +3375,26 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             refresh_project,
             project_context,
             clear_project,
+            workspace_commands::ws_list_projects,
+            workspace_commands::ws_list_dir,
+            workspace_commands::ws_read_file,
+            workspace_commands::ws_write_file,
+            workspace_commands::ws_create_file,
+            workspace_commands::ws_create_dir,
+            workspace_commands::ws_rename,
+            workspace_commands::ws_trash,
+            workspace_commands::ws_snapshot_create,
+            workspace_commands::ws_snapshot_list,
+            workspace_commands::ws_snapshot_restore,
+            workspace_commands::ws_snapshot_changes,
+            workspace_commands::ws_diff,
+            workspace_commands::ws_git_status,
+            workspace_commands::ws_git_init,
+            workspace_commands::ws_git_commit,
+            workspace_commands::ws_dev_start,
+            workspace_commands::ws_dev_stop,
+            workspace_commands::ws_dev_status,
+            workspace_commands::ws_open_url,
         ])
         .build(tauri::generate_context!())
         .map_err(|e| {
@@ -3380,6 +3405,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Quitting AiMitra must not leave llama-server running (and holding RAM) in the background.
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<Arc<AppState>>() {
+                    workspace_commands::stop_dev_server(&state);
                     let process = state.model_state.lock().llama_process.take();
                     if let Some(mut process) = process {
                         let _ = process.start_kill();

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Workspace)
+- **Workspace tab**: browse, create, rename and edit files of projects saved by AiMitra, with Ctrl+S and an unsaved-changes marker. "Delete" moves files to `.aimitra/trash` instead of erasing them.
+- **Git panel**: status, per-file diff against the last commit, commit (local only, AiMitra never pushes) and "Start version control" for plain folders.
+- **Snapshots**: manual snapshots plus an automatic one before edits (max one per 2 minutes, newest 20 auto snapshots kept). Compare with the current state, diff any file, and restore (a safety snapshot is taken first).
+- **Dev server**: start/stop `npm run dev` / `npm start` (the script body comes from your package.json, as with any npm project) or a static Python server for `index.html`; logs stream in the panel and the first `localhost` URL becomes a link. Optional `npm install` first. Stopped when AiMitra quits.
+- Path safety: all workspace paths are validated (no `..`, absolute paths, symlink escapes, or `.git` / `.aimitra`).
+
 ### Added
 - Markdown rendering in chat replies (headings, bold/italic, inline code, lists, quotes, rules). Built in-house; output is rendered as React elements, never raw HTML, and only http(s) links are recognised (shown with the address visible).
 - Syntax highlighting in code blocks (JS/TS, Python, Java/C#/Kotlin, C/C++, Rust, Go, shell, SQL) with no new dependencies.

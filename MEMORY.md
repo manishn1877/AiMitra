@@ -63,3 +63,9 @@ Recommended command at session start: `git fetch && git log --oneline origin/mai
 - `src/lib/markdown.ts`, `src/lib/highlight.ts` (+ tests) wired into `MessageContent.tsx`. No new deps. Not yet verified visually in the real app.
 - Previous open branch `feat/project-intelligence` is merged (#60); ignore stale hook warnings about it.
 - Next: split `main.rs` into modules incrementally; then explorer/editor/Git panel.
+
+## Phase 3 (branch phase/3-workspace) - written locally, NOT yet on GitHub
+- Rust: `src-tauri/src/workspace.rs` (std-only, 13 tests pass via `rustc --cfg local_check --test`; clippy -D warnings clean) and `workspace_commands.rs` (Tauri commands + dev server). `Cargo.toml` got `[lints.rust] unexpected_cfgs` for the `local_check` cfg.
+- Frontend: `WorkspacePanel.tsx`, `lib/workspaceTools.ts` (+tests; 37 frontend tests pass).
+- Not built locally (no full crate / no node_modules for tsc): CI is the first real compile. Not run on real Windows.
+- Not done in phase 3: embedded interactive terminal (external terminal windows remain), syntax-highlighted editor, multi-tab editing.
