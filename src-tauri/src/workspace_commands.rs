@@ -176,6 +176,22 @@ pub async fn ws_diff(dir: String, rel: String, against: String) -> Result<Vec<Di
     .await
 }
 
+/// Diff between the current file and text that has NOT been written yet (used to show the user
+/// what Agent Mode wants to change before they approve it).
+#[tauri::command]
+pub async fn ws_preview_write(
+    dir: String,
+    rel: String,
+    content: String,
+) -> Result<Vec<DiffLine>, String> {
+    let root = checked_project_dir(&dir)?;
+    blocking(move || {
+        let old = workspace::read_text(&root, &rel).unwrap_or_default();
+        Ok(workspace::diff_lines(&old, &content, 3))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn ws_git_status(dir: String) -> Result<GitStatus, String> {
     let root = checked_project_dir(&dir)?;

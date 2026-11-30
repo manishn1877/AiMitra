@@ -3388,6 +3388,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             workspace_commands::ws_snapshot_restore,
             workspace_commands::ws_snapshot_changes,
             workspace_commands::ws_diff,
+            workspace_commands::ws_preview_write,
             workspace_commands::ws_git_status,
             workspace_commands::ws_git_init,
             workspace_commands::ws_git_commit,
