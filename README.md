@@ -23,6 +23,7 @@ Your code and questions never leave your computer.
 - **Zero setup for the engine.** On first use AiMitra downloads the official CPU build of [llama.cpp](https://github.com/ggml-org/llama.cpp) for you.
 - **Feels like a chat app.** Live streaming replies, a Stop button, regenerate, saved chat history with search, rename and Markdown export.
 - **Made for coding.** Every code block has **Copy**, **Open in VS Code** and **Run** (Python and JavaScript, with a one-time confirmation and a timeout). Attach source files to a question.
+- **Understands your project.** Choose a folder and ask "where is login implemented?" or "explain the architecture"; answers use your real files and line numbers (local keyword index, no cloud).
 - **Projects, not just snippets.** Replies with several files get Save / Open in VS Code / Run buttons, and web pages show up in a live preview panel while they are written.
 - **Switch models in the chat.** Pick any downloaded model from the list under the message box. A model you download is activated automatically.
 - **Open API.** A local server on `127.0.0.1` for tools that speak the OpenAI completions format.
@@ -102,7 +103,7 @@ Settings are stored per user: `%APPDATA%\aimitra\` on Windows, `~/Library/Applic
 - [ ] Code-signed Windows installer
 - [ ] Smaller 0.5B model option
 - [ ] macOS and Linux installers
-- [ ] Project-wide context (index a folder)
+- [x] Project-wide context (local keyword index; semantic/embedding search is planned)
 - [ ] VS Code extension for inline completions
 
 Ideas and votes are welcome in [Issues](https://github.com/manishn1877/AiMitra/issues).
