@@ -1,0 +1,58 @@
+# MEMORY.md - AiMitra handoff
+
+Read this first in every session, then verify against the repository (source code wins over this file).
+
+## Project
+AiMitra: private, CPU-only, local-first AI coding assistant (Tauri v2 + Rust + React/TypeScript + llama.cpp).
+Repo: https://github.com/manishn1877/AiMitra - owner `manishn1877`. User is on Windows 10/11 (Git Bash).
+Goal: verified, professional 1.0. Master directive: see the user's attached brief (phases 0-12, release gates).
+
+## Environment limits (important)
+- The assistant's sandbox cannot compile Rust or run npm/the app. **CI is the only verification** (about 8 min).
+- Use `gh api` REST for PRs/merges (GraphQL and MCP create-PR are blocked). Tag pushes are blocked: release by
+  pushing a branch `release/vX.Y.Z` (workflow `release.yml`). Repo description/topics could not be set via API.
+- Stop-hook "unpushed commits" messages after squash merges are stale; check `git ls-remote` + `git cherry`.
+- Local `tsc` is unreliable (node_modules incomplete); trust CI.
+- No accounts/credentials for X, Reddit, dev.to, WinGet, signing certificates. Do not ask for passwords in chat.
+
+## Version / state
+- Released: v0.2.0 (GitHub Release with Windows .exe/.msi). `main` has more (see changelog Unreleased).
+- Latest `main` commit when this file was written: `8151e9a` (PR #56).
+- Open work branch: `fix/local-api-hardening` (this PR).
+
+## Done (verified by CI unless noted)
+- [x] Download validation, atomic downloads, cancellation (#41)
+- [x] Chat history store, code runner, VS Code open (#42)
+- [x] Dependabot cleanup, all merged/closed (#38, #43-#49)
+- [x] Streaming chat engine, Stop, generation guard, load lock, CPU tuning (#50)
+- [x] Model switcher, auto-activate after download, attach files, regenerate, chat search/rename/export (#51)
+- [x] Engine auto-install (Windows), LICENSE (MIT), release workflow, docs, v0.2.0 release (#52, #53)
+- [x] Copy code / Copy reply (#54); Terminal button + auto open/run (#55); multi-file projects + live preview (#56)
+- [x] docs/PROJECT_AUDIT.md (this PR); local API hardening S1 + llama-server stop on exit S2 (this PR)
+
+## Not verified on real hardware (needs the maintainer)
+Installer on clean Windows, engine download/unpack, model download + auto-activate, streaming UI, Stop,
+terminal windows, auto-run, project run, live preview, minimize/idle unload, quit kills llama-server.
+
+## Not started
+Project Intelligence Engine; file explorer/editor; Git panel; Agent Mode; Markdown rendering; syntax highlighting;
+CSP; module split of `main.rs`; model SHA-256 values; download resume/retry; benchmarks; website;
+WinGet/Choco/Scoop; Linux/macOS packages; VS Code extension; docs/ARCHITECTURE, INSTALLATION, USER_GUIDE,
+MODEL_GUIDE, TROUBLESHOOTING, DEVELOPMENT, ROADMAP, RELEASE_CHECKLIST, DISTRIBUTION, FINAL_PROJECT_REPORT.
+
+## Known limitations
+Code execution is NOT sandboxed (runs with user's permissions, confirmation-gated). Installer unsigned.
+Only 3 models, no SHA-256 values. Java runs single files only. No dev-server management.
+
+## Tests (actual)
+CI on `main` @ 8151e9a: Frontend, Backend (fmt, clippy -D warnings, build, tests), Tauri Linux, Tauri Windows all passed.
+Rust tests: about 40 in `main.rs`; TS tests: `src/lib/*.test.ts` (18 passing locally with tsc+node).
+
+## Next tasks (in order)
+1. Merge the hardening PR when its 4 checks pass.
+2. Real SHA-256 for the 3 models (do not guess; needs actual hashes).
+3. Download resume + retry (Range requests, `.part` kept on failure).
+4. Split `main.rs` into modules incrementally (start with `runner`, `projects`, `api`).
+5. Minimal Project Intelligence (folder scan, exclusions, keyword index, retrieval with file:line evidence).
+6. Markdown rendering + syntax highlighting; docs set from the directive.
+Recommended command at session start: `git fetch && git log --oneline origin/main -5 && gh api repos/manishn1877/AiMitra/pulls?state=open`.

@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use axum::{
     body::Body,
-    extract::State as AxumState,
+    extract::{Request, State as AxumState},
     http::{header, StatusCode},
+    middleware::Next,
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -813,7 +814,8 @@ async fn load_model(
         .arg("127.0.0.1")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .stdin(std::process::Stdio::piped());
+        .stdin(std::process::Stdio::piped())
+        .kill_on_drop(true);
 
     let mut child = cmd
         .spawn()
@@ -1811,15 +1813,50 @@ async fn stop_api_server(state: &Arc<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-async fn run_api_server(state: Arc<AppState>, port: u16) {
-    let app = Router::new()
-        .route("/health", get(health_check))
-        .route(
-            "/v1/completions",
-            post(completions_handler).options(cors_preflight),
+/// True for the host names a local client uses to reach this server. Anything else (for example a
+/// web page that points its own domain at 127.0.0.1, "DNS rebinding") is refused.
+fn host_is_loopback(host: &str) -> bool {
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host.rsplit_once(':').map(|(h, _)| h).unwrap_or(host)
+    };
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1"
+    )
+}
+
+/// The local API is for programs on this computer, not for web pages. Browsers always add an
+/// Origin header to cross-site requests, so any request that has one is refused, and the Host
+/// header must be a loopback name.
+async fn guard_local_only(request: Request, next: Next) -> Response {
+    let host_ok = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(host_is_loopback);
+    if !host_ok || request.headers().contains_key(header::ORIGIN) {
+        return (
+            StatusCode::FORBIDDEN,
+            "The AiMitra local API cannot be used from web pages.",
         )
-        .route("/v1/models", get(models_handler).options(cors_preflight))
-        .with_state(state);
+            .into_response();
+    }
+    next.run(request).await
+}
+
+fn api_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/health", get(health_check))
+        .route("/v1/completions", post(completions_handler))
+        .route("/v1/models", get(models_handler))
+        .layer(axum::middleware::from_fn(guard_local_only))
+        .with_state(state)
+}
+
+async fn run_api_server(state: Arc<AppState>, port: u16) {
+    let app = api_router(state);
 
     let addr = format!("127.0.0.1:{}", port);
     info!("Starting API server on {}", addr);
@@ -1883,14 +1920,6 @@ async fn completions_handler(
                         response_builder = response_builder.header(key, value);
                     }
                 }
-                // Ensure CORS headers
-                response_builder = response_builder
-                    .header("Access-Control-Allow-Origin", "*")
-                    .header("Access-Control-Allow-Methods", "POST, OPTIONS")
-                    .header(
-                        "Access-Control-Allow-Headers",
-                        "Content-Type, Authorization",
-                    );
 
                 response_builder
                     .body(Body::from_stream(stream))
@@ -1904,14 +1933,7 @@ async fn completions_handler(
             } else {
                 // Non-streaming: buffer and return
                 let body = resp.bytes().await.unwrap_or_default();
-                let mut response_builder = Response::builder().status(status);
-                response_builder = response_builder
-                    .header("Access-Control-Allow-Origin", "*")
-                    .header("Access-Control-Allow-Methods", "POST, OPTIONS")
-                    .header(
-                        "Access-Control-Allow-Headers",
-                        "Content-Type, Authorization",
-                    );
+                let response_builder = Response::builder().status(status);
                 response_builder.body(Body::from(body)).unwrap_or_else(|_| {
                     (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -1922,9 +1944,7 @@ async fn completions_handler(
             }
         }
         Err(e) => {
-            let response = Response::builder()
-                .status(StatusCode::BAD_GATEWAY)
-                .header("Access-Control-Allow-Origin", "*");
+            let response = Response::builder().status(StatusCode::BAD_GATEWAY);
             response
                 .body(Body::from(e.to_string()))
                 .unwrap_or_else(|_| {
@@ -1953,22 +1973,6 @@ async fn models_handler(AxumState(state): AxumState<Arc<AppState>>) -> impl Into
         .collect();
 
     Json(serde_json::json!({ "object": "list", "data": model_list }))
-}
-
-// CORS preflight handler
-async fn cors_preflight() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        [
-            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
-            (header::ACCESS_CONTROL_ALLOW_METHODS, "POST, GET, OPTIONS"),
-            (
-                header::ACCESS_CONTROL_ALLOW_HEADERS,
-                "Content-Type, Authorization",
-            ),
-            (header::ACCESS_CONTROL_MAX_AGE, "86400"),
-        ],
-    )
 }
 
 // ============================================================================
@@ -3107,11 +3111,22 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             open_project_in_vscode,
             run_project,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .map_err(|e| {
             error!("Tauri application error: {}", e);
             e
-        })?;
+        })?
+        .run(|app, event| {
+            // Quitting AiMitra must not leave llama-server running (and holding RAM) in the background.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<Arc<AppState>>() {
+                    let process = state.model_state.lock().llama_process.take();
+                    if let Some(mut process) = process {
+                        let _ = process.start_kill();
+                    }
+                }
+            }
+        });
     Ok(())
 }
 
@@ -3840,5 +3855,76 @@ mod tests {
             "\"C:/gcc.exe\" \"a.c\" \"-o\" \"app.exe\"\r\nif errorlevel 1 goto finished"
         ));
         assert!(script.contains(":finished"));
+    }
+
+    #[test]
+    fn only_loopback_host_names_are_accepted() {
+        for ok in [
+            "127.0.0.1",
+            "127.0.0.1:11434",
+            "localhost",
+            "LOCALHOST:3000",
+            "[::1]:11434",
+        ] {
+            assert!(host_is_loopback(ok), "{ok}");
+        }
+        for bad in [
+            "evil.example",
+            "evil.example:11434",
+            "127.0.0.1.evil.example",
+            "192.168.1.5:11434",
+            "",
+            "localhost.evil.com",
+        ] {
+            assert!(!host_is_loopback(bad), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_local_api_refuses_web_pages() {
+        let state = Arc::new(AppState::new(unique_dir("api-guard")).unwrap());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, api_router(state)).await;
+        });
+        let client = Client::new();
+        let url = format!("http://{addr}/health");
+
+        // A normal local client works.
+        let ok = client.get(&url).send().await.unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        // A web page (browsers add Origin) is refused and gets no CORS permission.
+        let page = client
+            .get(&url)
+            .header("Origin", "https://evil.example")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(page.status(), StatusCode::FORBIDDEN);
+        assert!(page.headers().get("access-control-allow-origin").is_none());
+        // DNS rebinding: a foreign Host name pointing at 127.0.0.1 is refused.
+        let rebound = client
+            .get(&url)
+            .header("Host", "evil.example")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rebound.status(), StatusCode::FORBIDDEN);
+        // Preflight requests are not answered with permission.
+        let preflight = client
+            .request(
+                reqwest::Method::OPTIONS,
+                format!("http://{addr}/v1/completions"),
+            )
+            .header("Origin", "https://evil.example")
+            .send()
+            .await
+            .unwrap();
+        assert!(preflight.status().is_client_error());
+        assert!(preflight
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none());
     }
 }

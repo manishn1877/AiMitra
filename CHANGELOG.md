@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- The local API no longer allows access from web pages: wildcard CORS removed, requests with an `Origin` header or a non-loopback `Host` header are refused (protects against drive-by and DNS-rebinding use of your model).
+- Quitting AiMitra now stops llama-server instead of leaving it running in the background.
+
+### Added
+- `docs/PROJECT_AUDIT.md` and `MEMORY.md` (project handoff).
+
 ### Added
 - **Multi-file projects.** When a reply contains several files (the file name is read from the code fence, a first-line comment or the line above), a bar appears under it: **Save project** (to Documents/AiMitra Projects), **Open in VS Code** (the whole folder) and **Run** (Python, JavaScript, Java, Go, C, C++, PowerShell in a terminal window; web pages open in your browser).
 - **Live preview.** A side panel renders the web page being written (HTML with its CSS and JavaScript) and updates while the reply streams. It runs in a sandboxed frame.
