@@ -586,6 +586,72 @@ async fn download_model_internal(
     Err(last_error.unwrap_or_else(|| anyhow::anyhow!("All download sources failed")))
 }
 
+const MAX_DOWNLOAD_ATTEMPTS: u32 = 3;
+
+/// A failure that is worth retrying and that keeps the partial file so the download can resume
+/// (network drop, stalled connection, server busy). Everything else deletes the partial file.
+#[derive(Debug)]
+struct TransientDownloadError(String);
+
+impl std::fmt::Display for TransientDownloadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for TransientDownloadError {}
+
+fn transient(message: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(TransientDownloadError(message.into()))
+}
+
+fn is_transient(err: &anyhow::Error) -> bool {
+    err.is::<TransientDownloadError>()
+}
+
+/// Hugging Face sends the SHA-256 of a file in the `x-linked-etag` header.
+fn parse_linked_etag(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    let value = headers.get("x-linked-etag")?.to_str().ok()?;
+    let value = value.trim().trim_start_matches("W/").trim_matches('"');
+    (value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| value.to_ascii_lowercase())
+}
+
+/// Best effort: asks the origin (without following the redirect to the CDN) for the file's SHA-256.
+async fn server_sha256_hint(url: &str) -> Option<String> {
+    let client = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15))
+        .build()
+        .ok()?;
+    let response = client.head(url).send().await.ok()?;
+    parse_linked_etag(response.headers())
+}
+
+/// "bytes 100-199/1000" -> 1000
+fn parse_content_range_total(value: &str) -> Option<u64> {
+    value.rsplit_once('/')?.1.trim().parse().ok()
+}
+
+async fn sha256_of_file(path: PathBuf) -> Result<String> {
+    tokio::task::spawn_blocking(move || {
+        let mut file = std::fs::File::open(&path)?;
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0_u8; 1 << 20];
+        loop {
+            let read = file.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+        }
+        Ok::<_, std::io::Error>(hex::encode(hasher.finalize()))
+    })
+    .await
+    .context("Checksum task failed")?
+    .context("Could not read the file to verify it")
+}
+
 async fn try_download_from_url(
     client: &Client,
     url: &str,
@@ -596,18 +662,35 @@ async fn try_download_from_url(
 ) -> Result<()> {
     let part_path = partial_path(file_path);
 
-    if let Err(err) = download_to_part(
-        client,
-        url,
-        &part_path,
-        expected_sha256,
-        model_id,
-        download_tx,
-    )
-    .await
-    {
-        let _ = tokio::fs::remove_file(&part_path).await;
-        return Err(err);
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        match download_to_part(
+            client,
+            url,
+            &part_path,
+            expected_sha256,
+            model_id,
+            download_tx,
+        )
+        .await
+        {
+            Ok(()) => break,
+            Err(err) if is_transient(&err) => {
+                // Keep the partial file: the next attempt (or the next click) resumes from it.
+                if attempt >= MAX_DOWNLOAD_ATTEMPTS {
+                    return Err(err.context(format!(
+                        "Download interrupted after {attempt} attempts. Press download again to resume where it stopped"
+                    )));
+                }
+                warn!("Download attempt {attempt} interrupted: {err:#}. Retrying.");
+                tokio::time::sleep(Duration::from_secs(2 * u64::from(attempt))).await;
+            }
+            Err(err) => {
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(err);
+            }
+        }
     }
 
     if let Err(err) = tokio::fs::rename(&part_path, file_path).await {
@@ -619,6 +702,7 @@ async fn try_download_from_url(
     Ok(())
 }
 
+/// Downloads into `part_path`, continuing from the bytes already there when the server supports it.
 async fn download_to_part(
     client: &Client,
     url: &str,
@@ -627,14 +711,40 @@ async fn download_to_part(
     model_id: &str,
     download_tx: &broadcast::Sender<(String, f32)>,
 ) -> Result<()> {
-    let response = client
-        .get(url)
-        .send()
+    use reqwest::header::{CONTENT_RANGE, RANGE};
+
+    let mut offset = tokio::fs::metadata(part_path)
         .await
-        .with_context(|| format!("Request failed for {url}"))?;
+        .map(|m| m.len())
+        .unwrap_or(0);
+
+    let send = |from: u64| {
+        let mut request = client.get(url);
+        if from > 0 {
+            request = request.header(RANGE, format!("bytes={from}-"));
+        }
+        request.send()
+    };
+    let mut response = send(offset)
+        .await
+        .map_err(|e| transient(format!("Request failed for {url}: {e}")))?;
+
+    if response.status().as_u16() == 416 {
+        // The partial file no longer matches the server's file: start again from zero.
+        let _ = tokio::fs::remove_file(part_path).await;
+        offset = 0;
+        response = send(0)
+            .await
+            .map_err(|e| transient(format!("Request failed for {url}: {e}")))?;
+    }
 
     let status = response.status();
     if !status.is_success() {
+        if status.is_server_error() || matches!(status.as_u16(), 408 | 429) {
+            return Err(transient(format!(
+                "Download server returned HTTP {status} for {url}"
+            )));
+        }
         let hint = if matches!(status.as_u16(), 401 | 403 | 404) {
             " (the file is missing or requires a login)"
         } else {
@@ -643,25 +753,47 @@ async fn download_to_part(
         anyhow::bail!("Download server returned HTTP {status}{hint} for {url}");
     }
 
-    let expected_len = response.content_length();
-    let mut file = tokio::fs::File::create(part_path)
-        .await
-        .context("Create partial download file")?;
-    let mut hasher = Sha256::new();
-    let mut written: u64 = 0;
+    // 206 = the server continues after `offset`; 200 = it ignored the range, so start over.
+    let resuming = status.as_u16() == 206 && offset > 0;
+    if !resuming {
+        offset = 0;
+    }
+    let expected_len = if resuming {
+        response
+            .headers()
+            .get(CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_content_range_total)
+            .or_else(|| response.content_length().map(|l| l + offset))
+    } else {
+        response.content_length()
+    };
+
+    let mut file = if resuming {
+        tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(part_path)
+            .await
+            .context("Open partial download file")?
+    } else {
+        tokio::fs::File::create(part_path)
+            .await
+            .context("Create partial download file")?
+    };
+    let mut written: u64 = offset;
     let mut last_sent = -1.0_f32;
     let mut stream = response.bytes_stream();
 
     loop {
         let next = tokio::time::timeout(Duration::from_secs(60), stream.next())
             .await
-            .map_err(|_| anyhow::anyhow!("Download stalled: no data received for 60 seconds"))?;
+            .map_err(|_| transient("Download stalled: no data received for 60 seconds"))?;
         let Some(chunk) = next else {
             break;
         };
-        let chunk = chunk.context("Read chunk")?;
+        let chunk =
+            chunk.map_err(|e| transient(format!("Connection lost while downloading: {e}")))?;
         file.write_all(&chunk).await.context("Write chunk")?;
-        hasher.update(&chunk);
         written += chunk.len() as u64;
 
         if let Some(total) = expected_len.filter(|t| *t > 0) {
@@ -679,7 +811,9 @@ async fn download_to_part(
 
     if let Some(expected) = expected_len {
         if written != expected {
-            anyhow::bail!("Download incomplete: received {written} of {expected} bytes");
+            return Err(transient(format!(
+                "Download incomplete: received {written} of {expected} bytes"
+            )));
         }
     }
 
@@ -691,11 +825,16 @@ async fn download_to_part(
         );
     }
 
-    // Verify checksum (only if the registry provides one)
-    if !expected_sha256.is_empty() {
-        let actual = hex::encode(hasher.finalize());
-        if !actual.eq_ignore_ascii_case(expected_sha256) {
-            anyhow::bail!("Checksum mismatch: expected {expected_sha256}, got {actual}");
+    // Verify the checksum from the registry, or else the one the origin server publishes.
+    let expected = if expected_sha256.is_empty() {
+        server_sha256_hint(url).await.unwrap_or_default()
+    } else {
+        expected_sha256.to_string()
+    };
+    if !expected.is_empty() {
+        let actual = sha256_of_file(part_path.to_path_buf()).await?;
+        if !actual.eq_ignore_ascii_case(&expected) {
+            anyhow::bail!("Checksum mismatch: expected {expected}, got {actual}");
         }
     }
 
@@ -3162,6 +3301,55 @@ mod tests {
         "Invalid username or password."
     }
 
+    use std::sync::atomic::AtomicUsize as TestCounter;
+
+    static FLAKY_CALLS: TestCounter = TestCounter::new(0);
+
+    /// First request: sends only part of the file, then breaks the connection.
+    /// Later requests: honour `Range: bytes=N-` with a 206 answer.
+    async fn flaky_model(headers: axum::http::HeaderMap) -> Response {
+        let bytes = fake_gguf_bytes();
+        let total = bytes.len();
+        let call = FLAKY_CALLS.fetch_add(1, Ordering::SeqCst);
+        if call == 0 {
+            let half = bytes[..total / 2].to_vec();
+            let stream = futures::stream::iter(vec![
+                Ok::<_, std::io::Error>(half),
+                Err(std::io::Error::other("connection reset")),
+            ]);
+            return Response::builder()
+                .header(header::CONTENT_LENGTH, total)
+                .body(Body::from_stream(stream))
+                .unwrap();
+        }
+        let start = headers
+            .get(header::RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("bytes="))
+            .and_then(|v| v.strip_suffix('-'))
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0);
+        Response::builder()
+            .status(if start > 0 {
+                StatusCode::PARTIAL_CONTENT
+            } else {
+                StatusCode::OK
+            })
+            .header(
+                header::CONTENT_RANGE,
+                format!("bytes {start}-{}/{total}", total - 1),
+            )
+            .body(Body::from(bytes[start..].to_vec()))
+            .unwrap()
+    }
+
+    async fn linked_model() -> Response {
+        Response::builder()
+            .header("x-linked-etag", format!("\"{}\"", "0".repeat(64)))
+            .body(Body::from(fake_gguf_bytes()))
+            .unwrap()
+    }
+
     async fn good_model() -> Vec<u8> {
         fake_gguf_bytes()
     }
@@ -3170,7 +3358,9 @@ mod tests {
         let app = Router::new()
             .route("/denied", get(denied))
             .route("/error-text", get(ok_with_error_text))
-            .route("/model", get(good_model));
+            .route("/model", get(good_model))
+            .route("/flaky", get(flaky_model))
+            .route("/linked", get(linked_model));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind test server");
@@ -3926,5 +4116,78 @@ mod tests {
             .headers()
             .get("access-control-allow-origin")
             .is_none());
+    }
+
+    #[test]
+    fn server_checksums_and_ranges_are_parsed() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            "x-linked-etag",
+            format!("\"{}\"", "AB".repeat(32)).parse().unwrap(),
+        );
+        assert_eq!(parse_linked_etag(&headers), Some("ab".repeat(32)));
+        headers.insert("x-linked-etag", "\"not-a-hash\"".parse().unwrap());
+        assert_eq!(parse_linked_etag(&headers), None);
+        assert_eq!(parse_content_range_total("bytes 100-199/1000"), Some(1000));
+        assert_eq!(parse_content_range_total("bytes */1000"), Some(1000));
+        assert_eq!(parse_content_range_total("garbage"), None);
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_download_resumes_from_the_partial_file() {
+        FLAKY_CALLS.store(0, Ordering::SeqCst);
+        let base = serve().await;
+        let dir = unique_dir("resume");
+        let target = dir.join("m.gguf");
+        let (tx, _rx) = broadcast::channel(16);
+        let expected = hex::encode(Sha256::digest(fake_gguf_bytes()));
+
+        try_download_from_url(
+            &Client::new(),
+            &format!("{base}/flaky"),
+            &target,
+            &expected,
+            "m",
+            &tx,
+        )
+        .await
+        .expect("the retry should finish the download");
+
+        assert_eq!(std::fs::read(&target).unwrap(), fake_gguf_bytes());
+        assert!(!partial_path(&target).exists());
+        assert!(
+            FLAKY_CALLS.load(Ordering::SeqCst) >= 2,
+            "the first attempt must have been interrupted"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_server_published_checksum_is_checked_when_the_registry_has_none() {
+        // The test server's /linked route claims an all-zero SHA-256, so the download must fail.
+        let base = serve().await;
+        let url = format!("{base}/linked");
+        assert_eq!(
+            reqwest::Client::new()
+                .head(&url)
+                .send()
+                .await
+                .map(|r| parse_linked_etag(r.headers()))
+                .ok()
+                .flatten(),
+            Some("0".repeat(64))
+        );
+        let dir = unique_dir("linked");
+        let target = dir.join("m.gguf");
+        let (tx, _rx) = broadcast::channel(16);
+        // Tests talk to the server directly, so ask for the hint the same way the app does.
+        assert_eq!(server_sha256_hint(&url).await, Some("0".repeat(64)));
+        let err = try_download_from_url(&Client::new(), &url, &target, "", "m", &tx)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("Checksum mismatch"), "{err:#}");
+        assert!(!target.exists());
+        assert!(!partial_path(&target).exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -18,7 +18,7 @@ Goal: verified, professional 1.0. Master directive: see the user's attached brie
 ## Version / state
 - Released: v0.2.0 (GitHub Release with Windows .exe/.msi). `main` has more (see changelog Unreleased).
 - Latest `main` commit when this file was written: `8151e9a` (PR #56).
-- Open work branch: `fix/local-api-hardening` (this PR).
+- Latest merged: #58 (`d322769`) local API hardening + audit. Open work branch: `feat/download-integrity`.
 
 ## Done (verified by CI unless noted)
 - [x] Download validation, atomic downloads, cancellation (#41)
@@ -28,7 +28,8 @@ Goal: verified, professional 1.0. Master directive: see the user's attached brie
 - [x] Model switcher, auto-activate after download, attach files, regenerate, chat search/rename/export (#51)
 - [x] Engine auto-install (Windows), LICENSE (MIT), release workflow, docs, v0.2.0 release (#52, #53)
 - [x] Copy code / Copy reply (#54); Terminal button + auto open/run (#55); multi-file projects + live preview (#56)
-- [x] docs/PROJECT_AUDIT.md (this PR); local API hardening S1 + llama-server stop on exit S2 (this PR)
+- [x] docs/PROJECT_AUDIT.md; local API hardening S1 + llama-server stop on exit S2 (#58)
+- [-] Download resume/retry + origin SHA-256 check (branch feat/download-integrity; merge when CI green)
 
 ## Not verified on real hardware (needs the maintainer)
 Installer on clean Windows, engine download/unpack, model download + auto-activate, streaming UI, Stop,
@@ -49,9 +50,8 @@ CI on `main` @ 8151e9a: Frontend, Backend (fmt, clippy -D warnings, build, tests
 Rust tests: about 40 in `main.rs`; TS tests: `src/lib/*.test.ts` (18 passing locally with tsc+node).
 
 ## Next tasks (in order)
-1. Merge the hardening PR when its 4 checks pass.
-2. Real SHA-256 for the 3 models (do not guess; needs actual hashes).
-3. Download resume + retry (Range requests, `.part` kept on failure).
+1. Merge feat/download-integrity when its 4 checks pass.
+2. Optional: pin real SHA-256 values in the registry (needs the actual hashes; do not guess).
 4. Split `main.rs` into modules incrementally (start with `runner`, `projects`, `api`).
 5. Minimal Project Intelligence (folder scan, exclusions, keyword index, retrieval with file:line evidence).
 6. Markdown rendering + syntax highlighting; docs set from the directive.
