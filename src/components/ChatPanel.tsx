@@ -10,6 +10,8 @@ import { ProjectBar } from './ProjectBar'
 import { LivePreview } from './LivePreview'
 import { buildPreviewHtml, collectProjectFiles } from '../lib/projectFiles'
 import { CopyButton } from './CopyButton'
+import { contextUsage } from '../lib/contextMeter'
+import { expandSlash, suggestSlash } from '../lib/slashCommands'
 import { buildPrompt, formatRunOutput, needsKeyboard, ramFit, referencesFooter, withProjectContext, type AttachedFile, type RunOutput } from '../lib/chatTools'
 import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
 import { usePrefs } from '../lib/prefs'
@@ -59,7 +61,16 @@ export function ChatPanel({
   const [attachments, setAttachments] = useState<AttachedFile[]>([])
   const [attachError, setAttachError] = useState<string | null>(null)
   const [previewDismissed, setPreviewDismissed] = useState(false)
+  const [contextLimit, setContextLimit] = useState(4096)
   const chatTitle = useChatStore((s) => s.conversations.find((c) => c.id === s.activeId)?.title ?? 'project')
+
+  useEffect(() => {
+    invoke<{ contextLength?: number }>('get_settings')
+      .then((settings) => {
+        if (settings.contextLength && settings.contextLength > 0) setContextLimit(settings.contextLength)
+      })
+      .catch(() => undefined)
+  }, [currentModel])
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -151,7 +162,7 @@ export function ChatPanel({
     e.preventDefault()
     if (!input.trim() || isGenerating || !modelReady) return
 
-    const prompt = buildPrompt(input, attachments)
+    const prompt = buildPrompt(expandSlash(input) ?? input, attachments)
     // The whole conversation goes to the backend, which applies the model's chat template
     // and trims the oldest messages to fit the context window.
     const history = messages.map((m) => ({ role: m.role, content: m.content }))
@@ -387,6 +398,39 @@ export function ChatPanel({
             )}
           </div>
         </div>
+
+        {suggestSlash(input).length > 0 && (
+          <div className="mt-1 rounded-lg border border-slate-200 bg-white p-1 text-sm dark:border-slate-700 dark:bg-slate-900">
+            {suggestSlash(input).map((c) => (
+              <button
+                key={c.name}
+                type="button"
+                onClick={() => {
+                  setInput(`/${c.name} `)
+                  textareaRef.current?.focus()
+                }}
+                className="flex w-full items-baseline gap-2 rounded px-2 py-1 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <span className="font-mono text-brand-600">/{c.name}</span>
+                <span className="text-xs text-slate-500">{c.hint}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {(() => {
+          const usage = contextUsage([...messages.map((m) => m.content), input], contextLimit)
+          if (usage.fraction < 0.5) return null
+          return (
+            <p
+              className={`mt-1 text-xs ${usage.level === 'ok' ? 'text-slate-500' : 'text-amber-600'}`}
+              title="Rough estimate (about 4 characters per token). Raise the context length in Settings if your computer has enough RAM."
+            >
+              Chat size ≈ {usage.used} / {usage.limit} tokens
+              {usage.level !== 'ok' && ' — the oldest messages will be left out. Start a new chat for a fresh start.'}
+            </p>
+          )
+        })()}
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <ProjectChip />

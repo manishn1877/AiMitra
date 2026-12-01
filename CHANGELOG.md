@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (chat helpers)
+- **Slash commands** in the message box: `/explain`, `/fix`, `/tests`, `/refactor`, `/docs`, `/review`, `/convert <language>`, `/project <idea>`. They expand into complete prompts that work well with small models; typing `/` shows the list.
+- **Chat size meter**: once a chat passes half of the model's context window it shows an approximate token count and warns before old messages start being left out.
+
 ### Security
 - Secret-looking environment variables (API keys, tokens, passwords, cloud credentials) are no longer passed to generated code, terminals, `npm` or dev servers.
 - Run / Terminal now warn specifically when code looks risky (deleting files, registry, shutdown, download-and-run, encoded commands, other programs, network, infinite loops) and ask every time for high-risk code. The scan is a heuristic, not protection.
