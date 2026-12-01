@@ -93,3 +93,8 @@ Recommended command at session start: `git fetch && git log --oneline origin/mai
 - main.rs 4300 -> ~2300 lines; modules `chat engine power project_commands projects runner` use `use super::*;`, items are `pub`, commands are referenced as `module::name` in generate_handler. NOT compiled locally (no crates): CI is the check. If CI fails on phase 8, look for visibility / glob-import problems first.
 - Phase 9: `commandContract.test.ts`, `security-audit.yml` (weekly, non-blocking). CI already ran fmt, clippy -D warnings, build, tests, Tauri builds.
 - Remaining main.rs: types/state, model registry, settings/download commands, API server, tests.
+
+## Status after phases 3-12 (1 Dec 2026)
+- PRs #62-#70 merged to main (phase PRs with merge commits). All CI green before merge. Local branches phase/* are merged and can be deleted.
+- Written, untested on real Windows: everything in docs/FINAL_PROJECT_REPORT.md "NOT run on real hardware".
+- Next: build a pre-release, human test pass (docs/RELEASE_CHECKLIST.md), then v0.3.0; then signing/packaging submissions (docs/DISTRIBUTION.md).
