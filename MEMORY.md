@@ -88,3 +88,8 @@ Recommended command at session start: `git fetch && git log --oneline origin/mai
 ## Phase 7 (branch phase/7-ui, stacked on phase/6-advanced)
 - `shortcuts.ts` (+tests), `ShortcutsHelp.tsx`, App key handler, focus/reduced-motion CSS, version from package.json.
 - NOT done: full visual redesign, dark-mode audit with screenshots (no way to run the app here), responsive pass for narrow windows. Needs a human look on Windows.
+
+## Phases 8-9 (branches phase/8-modularise, phase/9-ci)
+- main.rs 4300 -> ~2300 lines; modules `chat engine power project_commands projects runner` use `use super::*;`, items are `pub`, commands are referenced as `module::name` in generate_handler. NOT compiled locally (no crates): CI is the check. If CI fails on phase 8, look for visibility / glob-import problems first.
+- Phase 9: `commandContract.test.ts`, `security-audit.yml` (weekly, non-blocking). CI already ran fmt, clippy -D warnings, build, tests, Tauri builds.
+- Remaining main.rs: types/state, model registry, settings/download commands, API server, tests.
