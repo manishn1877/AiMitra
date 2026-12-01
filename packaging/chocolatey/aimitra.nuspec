@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chocolatey package for AiMitra 0.2.0. NOT yet built with `choco pack` and NOT submitted to
+     community.chocolatey.org. See docs/DISTRIBUTION.md. -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>aimitra</id>
+    <version>0.2.0</version>
+    <title>AiMitra</title>
+    <authors>AiMitra contributors</authors>
+    <projectUrl>https://github.com/manishn1877/AiMitra</projectUrl>
+    <licenseUrl>https://github.com/manishn1877/AiMitra/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/manishn1877/AiMitra</projectSourceUrl>
+    <bugTrackerUrl>https://github.com/manishn1877/AiMitra/issues</bugTrackerUrl>
+    <tags>ai llm coding offline llama-cpp</tags>
+    <summary>Offline AI coding assistant for CPU-only and low-RAM computers.</summary>
+    <description>AiMitra runs small coding models (GGUF, via llama.cpp) entirely on your computer. Chat, run code, edit projects, and use an approval-gated agent without sending anything to the cloud.</description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
