@@ -1,0 +1,26 @@
+# WinGet manifest (singleton form) for AiMitra 0.2.0. NOT yet validated with `winget validate`
+# and NOT submitted to microsoft/winget-pkgs. See docs/DISTRIBUTION.md.
+PackageIdentifier: manishn1877.AiMitra
+PackageVersion: 0.2.0
+PackageLocale: en-US
+Publisher: AiMitra contributors
+PackageName: AiMitra
+PackageUrl: https://github.com/manishn1877/AiMitra
+License: MIT
+LicenseUrl: https://github.com/manishn1877/AiMitra/blob/main/LICENSE
+ShortDescription: Offline AI coding assistant for CPU-only and low-RAM computers.
+Moniker: aimitra
+Tags:
+  - ai
+  - llm
+  - coding
+  - offline
+  - llama-cpp
+Installers:
+  - Architecture: x64
+    InstallerType: nullsoft
+    Scope: user
+    InstallerUrl: https://github.com/manishn1877/AiMitra/releases/download/v0.2.0/AiMitra_0.2.0_x64-setup.exe
+    InstallerSha256: BC0AF58ADA25B7F12B7037EB37E9D7A78161523F9731870AD57EE4BF67D45F9E
+ManifestType: singleton
+ManifestVersion: 1.6.0
