@@ -69,3 +69,9 @@ Recommended command at session start: `git fetch && git log --oneline origin/mai
 - Frontend: `WorkspacePanel.tsx`, `lib/workspaceTools.ts` (+tests; 37 frontend tests pass).
 - Not built locally (no full crate / no node_modules for tsc): CI is the first real compile. Not run on real Windows.
 - Not done in phase 3: embedded interactive terminal (external terminal windows remain), syntax-highlighted editor, multi-tab editing.
+
+## Phase 4 (branch phase/4-agent, stacked on phase/3-workspace)
+- `src/lib/agent.ts` (parser, limits, prompt; 8 tests), `agentStore.ts` (persisted history), `components/AgentPanel.tsx`, Rust `ws_preview_write`.
+- Each step is a single stateless prompt (instructions + goal + history) so small context windows and history trimming cannot drop the rules.
+- Deliberately NO shell/network tool. Writes always need approval (no auto-approve option).
+- Phase 3 CI first run failed only on 2 clippy lints (fixed); everything else compiled.

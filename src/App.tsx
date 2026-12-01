@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { LayoutDashboard, Settings, Square, ChevronLeft, ChevronRight, Download, FolderCode } from 'lucide-react'
+import { LayoutDashboard, Settings, Square, ChevronLeft, ChevronRight, Download, FolderCode, Bot } from 'lucide-react'
 import { cn } from './lib/utils'
 import { MODEL_REGISTRY } from './lib/models'
 import { invoke } from '@tauri-apps/api/core'
@@ -7,11 +7,12 @@ import { ChatPanel } from './components/ChatPanel'
 import { ModelSelector } from './components/ModelSelector'
 import { SettingsPanel } from './components/SettingsPanel'
 import { StatusBar } from './components/StatusBar'
+import { AgentPanel } from './components/AgentPanel'
 import { WorkspacePanel } from './components/WorkspacePanel'
 import { ChatHistory } from './components/ChatHistory'
 import { EngineBanner, type EngineProgress, type EngineState } from './components/EngineBanner'
 
-type View = 'chat' | 'workspace' | 'models' | 'settings'
+type View = 'chat' | 'workspace' | 'agent' | 'models' | 'settings'
 
 export function App() {
   const [view, setView] = useState<View>('chat')
@@ -229,6 +230,7 @@ export function App() {
   const navigation = [
     { id: 'chat' as View, label: 'Chat', icon: LayoutDashboard },
     { id: 'workspace' as View, label: 'Workspace', icon: FolderCode },
+    { id: 'agent' as View, label: 'Agent', icon: Bot },
     { id: 'models' as View, label: 'Models', icon: Download },
     { id: 'settings' as View, label: 'Settings', icon: Settings },
   ]
@@ -333,6 +335,7 @@ export function App() {
             />
           </div>
           {view === 'workspace' && <WorkspacePanel />}
+          {view === 'agent' && <AgentPanel modelReady={!!currentModel} />}
           {view === 'models' && (
             <div className="flex-1 overflow-y-auto p-6">
               <div className="max-w-3xl mx-auto">

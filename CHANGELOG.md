@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Agent Mode)
+- **Agent tab**: give the local model a goal for one project. It works in a bounded loop (max 10 steps, 8 file changes) using only `list_dir`, `read_file`, `write_file` and `finish`. It cannot run commands or leave the project folder. Every write shows a diff and waits for your approval; a snapshot is taken before edits. Stop works at any time; stuck loops and badly formatted replies end the run. Past runs are kept in a history list.
+
 ### Added (Workspace)
 - **Workspace tab**: browse, create, rename and edit files of projects saved by AiMitra, with Ctrl+S and an unsaved-changes marker. "Delete" moves files to `.aimitra/trash` instead of erasing them.
 - **Git panel**: status, per-file diff against the last commit, commit (local only, AiMitra never pushes) and "Start version control" for plain folders.
