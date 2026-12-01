@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Internal
+- `main.rs` split into `chat`, `engine`, `runner`, `projects`, `project_commands` and `power` modules (a pure move; behaviour unchanged).
+- New test that fails if the UI calls a backend command that is not registered.
+- Weekly `Security audit` workflow (`npm audit`, `cargo audit`) that does not block pull requests.
+
 ### Changed (UI/UX)
 - Keyboard shortcuts: Ctrl/Cmd + 1-5 switch pages, Ctrl+N new chat, Ctrl+B sidebar, Ctrl+/ opens a shortcuts list.
 - Visible focus outlines for keyboard users, `aria-current` on the active page, and animations are turned off when the operating system asks to reduce motion.
