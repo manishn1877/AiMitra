@@ -75,3 +75,8 @@ Recommended command at session start: `git fetch && git log --oneline origin/mai
 - Each step is a single stateless prompt (instructions + goal + history) so small context windows and history trimming cannot drop the rules.
 - Deliberately NO shell/network tool. Writes always need approval (no auto-approve option).
 - Phase 3 CI first run failed only on 2 clippy lints (fixed); everything else compiled.
+
+## Phase 5 (branch phase/5-security, stacked on phase/4-agent)
+- `exec_policy.rs` (3 tests; std-only) + `scrub_env()` applied at run_code, terminal, run_project, dev server and npm install. `riskScan.ts` (5 tests) wired into CodeBlock confirmations. `docs/SECURITY_MODEL.md`.
+- Phase 3 PR #62 merged after green CI (first run failed on 2 clippy lints, fixed).
+- Deliberately NOT done: Job Object/AppContainer isolation (needs dep + Windows test), CSP (could blank app untested), plugin removal (needs Cargo.lock regen).

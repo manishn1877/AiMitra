@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+mod exec_policy;
 mod project_index;
 mod workspace;
 mod workspace_commands;
@@ -2155,6 +2156,14 @@ fn normalize_language(language: &str) -> Option<&'static str> {
     }
 }
 
+/// Keeps secrets (API keys, tokens, passwords) from the environment out of programs that
+/// AiMitra starts for the user, such as generated code, terminals and dev servers.
+pub(crate) fn scrub_env(cmd: &mut tokio::process::Command) {
+    for name in exec_policy::names_to_strip(std::env::vars().map(|(k, _)| k)) {
+        cmd.env_remove(name);
+    }
+}
+
 fn find_runner(language: &str) -> Option<PathBuf> {
     let candidates: &[&str] = match language {
         "python" => PYTHON_CANDIDATES,
@@ -2212,6 +2221,7 @@ async fn run_code_internal(
         .map_err(|e| format!("Could not write the temporary file: {e}"))?;
 
     let mut cmd = tokio::process::Command::new(&runner);
+    scrub_env(&mut cmd);
     cmd.arg(&file)
         .current_dir(&dir)
         .env("PYTHONIOENCODING", "utf-8")
@@ -2315,6 +2325,7 @@ async fn run_in_terminal(language: String, code: String) -> Result<String, Strin
     .map_err(|e| format!("Could not write the launcher: {e}"))?;
 
     let mut cmd = tokio::process::Command::new("cmd");
+    scrub_env(&mut cmd);
     cmd.arg("/C").arg("start").arg("AiMitra").arg(&script);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW for this helper only; `start` opens the visible console
@@ -2586,6 +2597,7 @@ async fn run_project(dir: String, entry: String) -> Result<String, String> {
     match plan {
         RunPlan::OpenInBrowser => {
             let mut cmd = tokio::process::Command::new("cmd");
+            scrub_env(&mut cmd);
             cmd.arg("/C").arg("start").arg("").arg(&full);
             #[cfg(windows)]
             cmd.creation_flags(0x0800_0000);
@@ -2615,6 +2627,7 @@ async fn run_project(dir: String, entry: String) -> Result<String, String> {
             .await
             .map_err(|e| format!("Could not write the launcher: {e}"))?;
             let mut cmd = tokio::process::Command::new("cmd");
+            scrub_env(&mut cmd);
             cmd.arg("/C").arg("start").arg("AiMitra").arg(&script);
             #[cfg(windows)]
             cmd.creation_flags(0x0800_0000);

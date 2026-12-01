@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { ExternalLink, Loader2, Play, Terminal } from 'lucide-react'
 import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
 import { CopyButton } from './CopyButton'
+import { riskMessage, scanCode } from '../lib/riskScan'
 import { highlight, type TokenKind } from '../lib/highlight'
 import { parseMarkdown, type Inline } from '../lib/markdown'
 
@@ -112,14 +113,19 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   const [notice, setNotice] = useState<string | null>(null)
   const runnable = runnableLanguage(language) !== null
 
+  /** Asks before running. Risky-looking code is asked about every time, with the reasons. */
+  const confirmRun = (): boolean => {
+    const { level, findings } = scanCode(code)
+    if (level === 'none' && runWarningAccepted) return true
+    const base = 'This runs the code on your computer with your own permissions (it is not sandboxed). Only run code you understand.'
+    const extra = findings.length ? `\n\n${riskMessage(findings)}` : ''
+    const ok = window.confirm(`${base}${extra}\n\nContinue?`)
+    if (ok && level !== 'high') runWarningAccepted = true
+    return ok
+  }
+
   const run = async () => {
-    if (!runWarningAccepted) {
-      const ok = window.confirm(
-        'This runs the code on your computer with your own permissions. Only run code you understand. Continue?',
-      )
-      if (!ok) return
-      runWarningAccepted = true
-    }
+    if (!confirmRun()) return
     setRunning(true)
     setResult(null)
     setError(null)
@@ -133,6 +139,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   }
 
   const runInTerminal = async () => {
+    if (!confirmRun()) return
     setError(null)
     setNotice(null)
     try {
