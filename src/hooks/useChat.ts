@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { createBatcher } from '../lib/batcher'
 
 export interface ChatTurn {
   role: 'user' | 'assistant'
@@ -37,12 +38,14 @@ export function useChat() {
     requestCounter += 1
     const requestId = `req-${Date.now()}-${requestCounter}`
     let unlisten: (() => void) | null = null
+    // Tokens are applied to the screen in batches (about 15 times a second), not one by one.
+    const batcher = createBatcher((text) => setStreamingText((prev) => prev + text))
 
     try {
       // Listen before invoking so the first tokens are never missed.
       unlisten = await listen<{ requestId: string; text: string }>('chat:token', (event) => {
         if (event.payload.requestId === requestId) {
-          setStreamingText((prev) => prev + event.payload.text)
+          batcher.push(event.payload.text)
         }
       })
       return await invoke<ChatResult>('chat_stream', { requestId, messages })
@@ -50,6 +53,7 @@ export function useChat() {
       setError(err instanceof Error ? err.message : String(err))
       return null
     } finally {
+      batcher.cancel()
       unlisten?.()
       busyRef.current = false
       setIsGenerating(false)
