@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { ExternalLink, Loader2, Play, Terminal } from 'lucide-react'
 import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
@@ -233,8 +233,9 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   )
 }
 
-export function MessageContent({ content }: { content: string }) {
-  const parts = parseMessageParts(content)
+export const MessageContent = memo(function MessageContent({ content }: { content: string }) {
+  // Finished messages are parsed once, not again for every streamed token of a later reply.
+  const parts = useMemo(() => parseMessageParts(content), [content])
   return (
     <div className="text-sm leading-relaxed">
       {parts.map((part, i) =>
@@ -248,4 +249,4 @@ export function MessageContent({ content }: { content: string }) {
       )}
     </div>
   )
-}
+})
