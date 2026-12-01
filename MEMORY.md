@@ -84,3 +84,7 @@ Recommended command at session start: `git fetch && git log --oneline origin/mai
 ## Phase 6 (branch phase/6-advanced, stacked on phase/5-security)
 - `slashCommands.ts`, `contextMeter.ts` (+tests), wired into ChatPanel (suggestions list, meter using `get_settings().contextLength`). Token count is a chars/4 estimate and is labelled approximate.
 - Not done from "advanced features": model benchmarks UI, prompt library editing, import/export of settings.
+
+## Phase 7 (branch phase/7-ui, stacked on phase/6-advanced)
+- `shortcuts.ts` (+tests), `ShortcutsHelp.tsx`, App key handler, focus/reduced-motion CSS, version from package.json.
+- NOT done: full visual redesign, dark-mode audit with screenshots (no way to run the app here), responsive pass for narrow windows. Needs a human look on Windows.

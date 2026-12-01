@@ -7,6 +7,10 @@ import { ChatPanel } from './components/ChatPanel'
 import { ModelSelector } from './components/ModelSelector'
 import { SettingsPanel } from './components/SettingsPanel'
 import { StatusBar } from './components/StatusBar'
+import { ShortcutsHelp } from './components/ShortcutsHelp'
+import { matchShortcut } from './lib/shortcuts'
+import { useChatStore } from './lib/chatStore'
+import pkg from '../package.json'
 import { AgentPanel } from './components/AgentPanel'
 import { WorkspacePanel } from './components/WorkspacePanel'
 import { ChatHistory } from './components/ChatHistory'
@@ -30,6 +34,7 @@ export function App() {
   const [downloadingModel, setDownloadingModel] = useState<string | null>(null)
   const [downloadProgress, setDownloadProgress] = useState(0)
   const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('system')
+  const [helpOpen, setHelpOpen] = useState(false)
 
   // Load initial state
   useEffect(() => {
@@ -137,6 +142,23 @@ export function App() {
       window.removeEventListener('aimitra:theme-change', onThemePreferenceChange)
     }
   }, [theme])
+
+  // Keyboard shortcuts (Ctrl/Cmd + 1-5, N, B, /).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const action = matchShortcut(event)
+      if (!action) return
+      event.preventDefault()
+      if (action.type === 'view') setView(action.view)
+      else if (action.type === 'new-chat') {
+        useChatStore.getState().startNewChat()
+        setView('chat')
+      } else if (action.type === 'toggle-sidebar') setSidebarOpen((open) => !open)
+      else setHelpOpen((open) => !open)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const refreshDownloadedModels = async () => {
     try {
@@ -276,6 +298,7 @@ export function App() {
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
               )}
               title={sidebarOpen ? undefined : item.label}
+              aria-current={view === item.id ? 'page' : undefined}
             >
               <item.icon className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
               {sidebarOpen && <span className="font-medium">{item.label}</span>}
@@ -307,7 +330,7 @@ export function App() {
         {sidebarOpen && (
           <div className="p-4 border-t border-slate-200 dark:border-slate-700">
             <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
-              v0.1.0 • Local AI Assistant
+              v{pkg.version} • Local AI Assistant
             </p>
           </div>
         )}
@@ -370,6 +393,8 @@ export function App() {
             </div>
           )}
         </div>
+
+        {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
 
         {/* Status Bar */}
         <StatusBar />

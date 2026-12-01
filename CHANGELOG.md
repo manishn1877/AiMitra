@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (UI/UX)
+- Keyboard shortcuts: Ctrl/Cmd + 1-5 switch pages, Ctrl+N new chat, Ctrl+B sidebar, Ctrl+/ opens a shortcuts list.
+- Visible focus outlines for keyboard users, `aria-current` on the active page, and animations are turned off when the operating system asks to reduce motion.
+- The sidebar shows the real app version instead of a hard-coded one.
+
 ### Added (chat helpers)
 - **Slash commands** in the message box: `/explain`, `/fix`, `/tests`, `/refactor`, `/docs`, `/review`, `/convert <language>`, `/project <idea>`. They expand into complete prompts that work well with small models; typing `/` shows the list.
 - **Chat size meter**: once a chat passes half of the model's context window it shows an approximate token count and warns before old messages start being left out.
