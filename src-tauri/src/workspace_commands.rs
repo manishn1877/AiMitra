@@ -12,7 +12,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::Notify;
 
 use crate::workspace::{self, DevPlan, DiffLine, Entry, GitStatus, SnapshotInfo};
-use crate::{checked_project_dir, projects_root, AppState};
+use crate::{checked_project_dir, projects_root, scrub_env, AppState};
 
 const AUTO_SNAPSHOT_GAP_MS: u64 = 120_000;
 const MAX_LOG_LINE: usize = 2000;
@@ -300,6 +300,7 @@ async fn run_streamed(
     stop: Arc<Notify>,
 ) -> Result<bool, String> {
     let mut cmd = tokio::process::Command::new(program);
+    scrub_env(&mut cmd);
     cmd.args(&args)
         .current_dir(&cwd)
         .stdout(std::process::Stdio::piped())
@@ -416,6 +417,7 @@ pub async fn ws_dev_start(
             },
         );
         let mut cmd = tokio::process::Command::new(&program);
+        scrub_env(&mut cmd);
         cmd.args(&args)
             .current_dir(&root)
             .stdout(std::process::Stdio::piped())

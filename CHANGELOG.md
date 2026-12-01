@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Secret-looking environment variables (API keys, tokens, passwords, cloud credentials) are no longer passed to generated code, terminals, `npm` or dev servers.
+- Run / Terminal now warn specifically when code looks risky (deleting files, registry, shutdown, download-and-run, encoded commands, other programs, network, infinite loops) and ask every time for high-risk code. The scan is a heuristic, not protection.
+- New `docs/SECURITY_MODEL.md` states what is and is not protected. Execution remains unsandboxed and is described that way.
+
 ### Added (Agent Mode)
 - **Agent tab**: give the local model a goal for one project. It works in a bounded loop (max 10 steps, 8 file changes) using only `list_dir`, `read_file`, `write_file` and `finish`. It cannot run commands or leave the project folder. Every write shows a diff and waits for your approval; a snapshot is taken before edits. Stop works at any time; stuck loops and badly formatted replies end the run. Past runs are kept in a history list.
 
