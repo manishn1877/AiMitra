@@ -51,4 +51,5 @@ jobs:
           releaseName: 'AiMitra ${{ env.RELEASE_TAG }}'
           releaseBody: 'See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for what is new. Download the `.exe` (setup) or `.msi` below, run it, and follow the first-run steps in the README.'
           releaseDraft: false
-          prerelease: false
+          # Tags such as v0.3.0-beta.1 are published as pre-releases; plain vX.Y.Z as normal releases.
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}

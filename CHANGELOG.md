@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+First beta of 0.3.0 (Workspace, Agent Mode, security hardening, Markdown). Not yet tested on real hardware: please report problems.
+
 ### Internal
 - `main.rs` split into `chat`, `engine`, `runner`, `projects`, `project_commands` and `power` modules (a pure move; behaviour unchanged).
 - New test that fails if the UI calls a backend command that is not registered.

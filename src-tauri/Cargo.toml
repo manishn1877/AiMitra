@@ -1,6 +1,6 @@
 [package]
 name = "aimitra"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "A private, CPU-only AI coding assistant that runs on your own computer"
 license = "MIT"
