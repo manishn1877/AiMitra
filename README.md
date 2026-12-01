@@ -26,6 +26,8 @@ Your code and questions never leave your computer.
 - **Understands your project.** Choose a folder and ask "where is login implemented?" or "explain the architecture"; answers use your real files and line numbers (local keyword index, no cloud).
 - **Projects, not just snippets.** Replies with several files get Save / Open in VS Code / Run buttons, and web pages show up in a live preview panel while they are written.
 - **Switch models in the chat.** Pick any downloaded model from the list under the message box. A model you download is activated automatically.
+- **A workspace for your projects.** File explorer and editor, Git status/diff/commit, snapshots you can restore, and a dev server (`npm run dev`) with a live link, all inside the app.
+- **An agent that asks first.** Give it a goal; it reads files and proposes changes, and **every change waits for your approval** with a diff. It cannot run commands.
 - **Open API.** A local server on `127.0.0.1` for tools that speak the OpenAI completions format.
 
 ## Quick start
@@ -99,12 +101,16 @@ Settings are stored per user: `%APPDATA%\aimitra\` on Windows, `~/Library/Applic
 - [x] Run and open code from the chat
 - [x] Automatic engine install (Windows)
 - [x] Multi-file projects and live web preview
-- [ ] Dev servers (npm run dev) with a live link
+- [x] Workspace: editor, Git, snapshots, dev server with a live link
+- [x] Agent Mode with approvals
+- [ ] In-app terminal
 - [ ] Code-signed Windows installer
 - [ ] Smaller 0.5B model option
 - [ ] macOS and Linux installers
 - [x] Project-wide context (local keyword index; semantic/embedding search is planned)
 - [ ] VS Code extension for inline completions
+
+More detail: [docs/ROADMAP.md](docs/ROADMAP.md). Guides: [User guide](docs/USER_GUIDE.md) · [Models](docs/MODEL_GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Security model](docs/SECURITY_MODEL.md).
 
 Ideas and votes are welcome in [Issues](https://github.com/manishn1877/AiMitra/issues).
 
