@@ -44,7 +44,6 @@ use tracing::{debug, error, info, warn};
 
 use chat::*;
 use engine::*;
-use offline::*;
 use power::*;
 use project_commands::*;
 use projects::*;
