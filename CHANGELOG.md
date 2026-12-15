@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Contributor experience
 - `scripts/check.sh` / `scripts/check.ps1` run the same checks as CI (with a `--fast` frontend-only mode), a Codespaces/devcontainer setup, an updated CONTRIBUTING guide with a ten-minute first pull request, and issue-template links to the troubleshooting guide and security policy.
+### Changed
+- Errors now show a short, friendly explanation and a next step (for example "The computer ran out of memory: close other programs or pick a smaller model"), with the technical details one click away.
+- The empty chat screen suggests different starter prompts each day and shows a small tip.
 
 ## [0.3.0] - 2026-12-01
 
