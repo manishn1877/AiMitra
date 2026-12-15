@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Lotus loader and timer**: the AiMitra lotus opens and closes while the model loads or thinks, with a running timer (stops moving when the system asks for reduced motion).
+- **Thumbs up / down on every reply.** Thumbs down offers a pre-filled GitHub issue draft; nothing is sent until the person submits it, and chat text is included only if they tick the boxes. The welcome screen shows rating counts (stored on this computer only) and a "Share an idea or problem" button.
+- **Voice**: a microphone button for dictation, optional auto-send, a read-aloud button per reply and an optional "read replies aloud" mode. Dictation uses the system speech service of the web view and may need internet; reading aloud uses installed system voices. Feature-detected: hidden when unavailable. Not yet tried on real Windows hardware.
+
+### Added
 - **Offline install**: import the engine (zip, folder or `llama-server.exe`) and a `.gguf` model from a file, folder or USB stick, with name, size, GGUF-header and SHA-256 checks. See `docs/OFFLINE_INSTALL.md`. Verified by unit tests of the file helpers only; not yet tried on real hardware.
 
 ### Contributor experience

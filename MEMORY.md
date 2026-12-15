@@ -102,3 +102,8 @@ Recommended command at session start: `git fetch && git log --oneline origin/mai
 ## Offline install (15 Dec 2026)
 - Branch `feat/offline-install`: `offline.rs` (`import_model_file`, `install_engine_from_file`), `offline_files.rs` (std-only, unit-tested), UI in ModelSelector/EngineBanner/App, `docs/OFFLINE_INSTALL.md`, untested `scripts/make-offline-pack.ps1`.
 - `offline.rs` is only verified by CI compile; nothing tried on real Windows hardware.
+
+## Lotus, feedback, voice (15 Dec 2026)
+- Branch `feat/lotus-feedback-voice`: `LotusLoader.tsx` (+ElapsedTimer), `ReplyFeedback.tsx` (issue draft via opener plugin; capability `opener:default` added), `useVoice.ts`, libs `elapsed/feedback/feedbackStore/voice` with tests (71 pass).
+- Voice dictation relies on WebView2 SpeechRecognition (may be unavailable/online-only). Real offline speech-to-text (whisper.cpp) is future work.
+- Release `v0.3.0-beta.2` push was blocked by a safety check; do only if the user asks by name.
