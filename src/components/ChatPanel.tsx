@@ -10,6 +10,8 @@ import { ProjectBar } from './ProjectBar'
 import { LivePreview } from './LivePreview'
 import { buildPreviewHtml, collectProjectFiles } from '../lib/projectFiles'
 import { CopyButton } from './CopyButton'
+import { friendlyError } from '../lib/friendlyError'
+import { dayNumber, pickStarters, pickTip } from '../lib/starterPrompts'
 import { contextUsage } from '../lib/contextMeter'
 import { expandSlash, suggestSlash } from '../lib/slashCommands'
 import { buildPrompt, formatRunOutput, needsKeyboard, ramFit, referencesFooter, withProjectContext, type AttachedFile, type RunOutput } from '../lib/chatTools'
@@ -62,6 +64,7 @@ export function ChatPanel({
   const [attachError, setAttachError] = useState<string | null>(null)
   const [previewDismissed, setPreviewDismissed] = useState(false)
   const [contextLimit, setContextLimit] = useState(4096)
+  const [showErrorDetails, setShowErrorDetails] = useState(false)
   const chatTitle = useChatStore((s) => s.conversations.find((c) => c.id === s.activeId)?.title ?? 'project')
 
   useEffect(() => {
@@ -222,15 +225,11 @@ export function ChatPanel({
             <p className="text-sm max-w-xs">
               Your local AI code assistant. Ask me to write, explain, or debug code — all running privately on your machine.
             </p>
-            <div className="mt-6 flex flex-wrap gap-2 justify-center">
-              {[
-                'Write a Python function to validate GSTIN',
-                'Explain React useEffect cleanup',
-                'Create a REST API in Go with Gin',
-                'Debug this TypeScript error...',
-              ].map((suggestion, i) => (
+            <p className="mt-4 text-xs text-slate-400">Try one of these:</p>
+            <div className="mt-2 flex flex-wrap gap-2 justify-center max-w-xl">
+              {pickStarters(dayNumber()).map((suggestion) => (
                 <button
-                  key={i}
+                  key={suggestion}
                   onClick={() => { setInput(suggestion); textareaRef.current?.focus(); }}
                   className="btn-secondary text-sm px-3 py-1.5"
                 >
@@ -238,6 +237,7 @@ export function ChatPanel({
                 </button>
               ))}
             </div>
+            <p className="mt-6 max-w-sm text-xs text-slate-400">💡 {pickTip(dayNumber())}</p>
           </div>
         )}
 
@@ -315,14 +315,31 @@ export function ChatPanel({
       </div>
 
       {/* Error Banner */}
-      {error && (
-        <div className="border-t border-red-200 dark:border-red-800 p-3 bg-red-50 dark:bg-red-900/20">
-          <div className="flex items-center gap-2 text-red-700 dark:text-red-300 text-sm">
-            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd"/></svg>
-            {error}
+      {error && (() => {
+        const friendly = friendlyError(error)
+        return (
+          <div className="border-t border-amber-200 dark:border-amber-800 p-3 bg-amber-50 dark:bg-amber-900/20" role="alert">
+            <p className="text-sm font-medium text-amber-900 dark:text-amber-100">{friendly.title}</p>
+            <p className="mt-0.5 text-sm text-amber-800 dark:text-amber-200">{friendly.hint}</p>
+            {friendly.raw && friendly.title !== friendly.raw && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowErrorDetails((v) => !v)}
+                  className="mt-1 text-xs text-amber-700 underline dark:text-amber-300"
+                >
+                  {showErrorDetails ? 'Hide details' : 'Show details'}
+                </button>
+                {showErrorDetails && (
+                  <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-white/60 p-2 text-xs text-slate-700 dark:bg-black/30 dark:text-slate-300">
+                    {friendly.raw}
+                  </pre>
+                )}
+              </>
+            )}
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {/* Input Area */}
       <form onSubmit={handleSubmit} className="border-t border-slate-200 dark:border-slate-700 p-4">
