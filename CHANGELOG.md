@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Contributor experience
+- `scripts/check.sh` / `scripts/check.ps1` run the same checks as CI (with a `--fast` frontend-only mode), a Codespaces/devcontainer setup, an updated CONTRIBUTING guide with a ten-minute first pull request, and issue-template links to the troubleshooting guide and security policy.
+
 ## [0.3.0] - 2026-12-01
 
 First beta of 0.3.0 (Workspace, Agent Mode, security hardening, Markdown). Not yet tested on real hardware: please report problems.

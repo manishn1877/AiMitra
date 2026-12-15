@@ -120,6 +120,13 @@ Contributions of every size are welcome, from typo fixes to new features. Start 
 [CONTRIBUTING.md](CONTRIBUTING.md) and look for issues labelled `good first issue`.
 Please read the [Code of Conduct](CODE_OF_CONDUCT.md). Security problems: see [SECURITY.md](SECURITY.md).
 
+New contributors are very welcome, whether you write code, test on an old laptop, improve the docs or just tell us what confused you.
+
+- Browse [good first issues](https://github.com/manishn1877/AiMitra/labels/good%20first%20issue) and [help wanted](https://github.com/manishn1877/AiMitra/labels/help%20wanted).
+- Your first pull request takes about ten minutes: see [CONTRIBUTING.md](CONTRIBUTING.md).
+- Have a slow computer? Your test results are valuable: fill in the table in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- Be kind: we follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
 [MIT](LICENSE). AiMitra uses [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) and downloads models that carry their own licenses; check each model's page before commercial use.
