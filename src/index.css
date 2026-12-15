@@ -153,3 +153,15 @@ summary:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+/* Lotus loader: the petals fan out and fold back in, like the AiMitra logo opening and closing. */
+@keyframes lotus-bloom {
+  0%, 100% { transform: rotate(calc(var(--r) * 0.12)) scale(0.78); opacity: 0.75; }
+  50% { transform: rotate(var(--r)) scale(1); opacity: 1; }
+}
+.lotus-petal {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: lotus-bloom 3.2s ease-in-out infinite;
+  animation-delay: var(--d, 0s);
+}
