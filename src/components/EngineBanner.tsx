@@ -23,10 +23,12 @@ interface EngineBannerProps {
   installing: boolean
   error: string | null
   onInstall: () => void
+  /** Installs the engine from a file or folder the user already has (no internet needed). */
+  onInstallFromFile: (kind: 'file' | 'folder') => void
 }
 
 /** Shown only while the AI engine (llama-server) is missing or being installed. */
-export function EngineBanner({ engine, progress, installing, error, onInstall }: EngineBannerProps) {
+export function EngineBanner({ engine, progress, installing, error, onInstall, onInstallFromFile }: EngineBannerProps) {
   if (!engine || (engine.installed && !installing)) return null
 
   if (installing) {
@@ -61,11 +63,19 @@ export function EngineBanner({ engine, progress, installing, error, onInstall }:
             : 'The AI engine (llama-server from llama.cpp) is not installed. Install it with your package manager and restart AiMitra.'}
           {error && <span className="mt-1 block text-red-700 dark:text-red-300">{error}</span>}
         </span>
-        {engine.canAutoInstall && (
-          <button type="button" onClick={onInstall} className="btn-primary px-3 py-1.5 text-sm">
-            Install engine
+        <div className="flex flex-wrap gap-2">
+          {engine.canAutoInstall && (
+            <button type="button" onClick={onInstall} className="btn-primary px-3 py-1.5 text-sm">
+              Install engine
+            </button>
+          )}
+          <button type="button" onClick={() => onInstallFromFile('file')} className="btn-secondary px-3 py-1.5 text-sm" title="Choose the llama.cpp .zip you already have">
+            No internet? Use a file
           </button>
-        )}
+          <button type="button" onClick={() => onInstallFromFile('folder')} className="btn-secondary px-3 py-1.5 text-sm" title="Choose a folder that contains llama-server">
+            Use a folder
+          </button>
+        </div>
       </div>
     </div>
   )

@@ -10,6 +10,8 @@ use anyhow::{Context, Result};
 mod chat;
 mod engine;
 mod exec_policy;
+mod offline;
+mod offline_files;
 mod power;
 mod project_commands;
 mod project_index;
@@ -42,6 +44,7 @@ use tracing::{debug, error, info, warn};
 
 use chat::*;
 use engine::*;
+use offline::*;
 use power::*;
 use project_commands::*;
 use projects::*;
@@ -1298,6 +1301,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             chat::get_active_model,
             engine::check_engine,
             engine::install_engine,
+            offline::import_model_file,
+            offline::install_engine_from_file,
             chat::read_text_file,
             // Thermal management commands
             power::set_power_profile,

@@ -3,6 +3,7 @@ import { Download, Check, Info, Trash2, ExternalLink, Zap, Loader2 } from 'lucid
 import { cn, formatBytes } from '../lib/utils'
 import { MODEL_REGISTRY, type ModelInfo } from '../lib/models'
 import { invoke } from '@tauri-apps/api/core'
+import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 
 interface ModelSelectorProps {
   currentModel: string
@@ -23,6 +24,35 @@ export function ModelSelector({
 }: ModelSelectorProps) {
   const [showAll, setShowAll] = useState(false)
   const [hoveredModel, setHoveredModel] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [importMessage, setImportMessage] = useState<{ ok: boolean; text: string } | null>(null)
+
+  /** Installs a model from a file on this computer (for example copied from a USB stick). */
+  const handleImport = async () => {
+    setImportMessage(null)
+    try {
+      const picked = await openFileDialog({
+        multiple: false,
+        directory: false,
+        filters: [{ name: 'GGUF model', extensions: ['gguf'] }],
+      })
+      if (typeof picked !== 'string') return
+      setImporting(true)
+      const result = await invoke<{ name: string; sha256: string; alreadyInstalled: boolean }>('import_model_file', {
+        path: picked,
+      })
+      setImportMessage({
+        ok: true,
+        text: result.alreadyInstalled
+          ? `${result.name} is already installed.`
+          : `${result.name} installed. Checksum (SHA-256): ${result.sha256}`,
+      })
+    } catch (err) {
+      setImportMessage({ ok: false, text: String(err) })
+    } finally {
+      setImporting(false)
+    }
+  }
 
   const isDownloaded = (id: string) => downloadedModels.includes(id)
   const isCurrent = (id: string) => currentModel === id
@@ -58,6 +88,25 @@ export function ModelSelector({
         >
           {showAll ? 'Show Recommended' : 'Show All Models'}
         </button>
+      </div>
+
+      <div className="mb-4 rounded-lg border border-dashed border-slate-300 p-3 text-sm dark:border-slate-600">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-slate-800 dark:text-slate-100">No internet? Install from a file</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Copy a model file from a friend or a USB stick, then choose it here. Keep the original file name.
+            </p>
+          </div>
+          <button type="button" onClick={() => void handleImport()} disabled={importing} className="btn-secondary px-3 py-1.5 text-sm disabled:opacity-50">
+            {importing ? 'Installing…' : 'Choose model file…'}
+          </button>
+        </div>
+        {importMessage && (
+          <p className={cn('mt-2 break-all text-xs', importMessage.ok ? 'text-green-700 dark:text-green-300' : 'text-red-600 dark:text-red-400')} role="status">
+            {importMessage.text}
+          </p>
+        )}
       </div>
 
       <div className="space-y-3" role="list" aria-label="Available models">

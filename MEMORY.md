@@ -98,3 +98,7 @@ Recommended command at session start: `git fetch && git log --oneline origin/mai
 - PRs #62-#70 merged to main (phase PRs with merge commits). All CI green before merge. Local branches phase/* are merged and can be deleted.
 - Written, untested on real Windows: everything in docs/FINAL_PROJECT_REPORT.md "NOT run on real hardware".
 - Next: build a pre-release, human test pass (docs/RELEASE_CHECKLIST.md), then v0.3.0; then signing/packaging submissions (docs/DISTRIBUTION.md).
+
+## Offline install (15 Dec 2026)
+- Branch `feat/offline-install`: `offline.rs` (`import_model_file`, `install_engine_from_file`), `offline_files.rs` (std-only, unit-tested), UI in ModelSelector/EngineBanner/App, `docs/OFFLINE_INSTALL.md`, untested `scripts/make-offline-pack.ps1`.
+- `offline.rs` is only verified by CI compile; nothing tried on real Windows hardware.

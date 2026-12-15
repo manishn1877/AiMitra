@@ -10,6 +10,10 @@ Requirements: 64-bit Windows, about 4 GB of free RAM for the smallest models (se
 
 Optional tools that unlock features: **Python** (run Python snippets), **Node.js** (run JavaScript, `npm run dev`), **Git** (Git tab), **VS Code** (open projects in it).
 
+## No internet?
+
+See [OFFLINE_INSTALL.md](OFFLINE_INSTALL.md) to install from a USB stick.
+
 ## macOS and Linux
 There are no installers yet. Build from source ([DEVELOPMENT.md](DEVELOPMENT.md)) and install `llama-server` (part of llama.cpp) with your package manager so it is on your `PATH`. Running projects in a separate terminal window is Windows-only for now.
 
