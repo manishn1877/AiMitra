@@ -110,7 +110,7 @@ Settings are stored per user: `%APPDATA%\aimitra\` on Windows, `~/Library/Applic
 - [x] Project-wide context (local keyword index; semantic/embedding search is planned)
 - [ ] VS Code extension for inline completions
 
-More detail: [docs/ROADMAP.md](docs/ROADMAP.md). Guides: [User guide](docs/USER_GUIDE.md) · [Models](docs/MODEL_GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Security model](docs/SECURITY_MODEL.md).
+More detail: [docs/ROADMAP.md](docs/ROADMAP.md). Guides: [User guide](docs/USER_GUIDE.md) · [Offline install (USB)](docs/OFFLINE_INSTALL.md) · [Models](docs/MODEL_GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Security model](docs/SECURITY_MODEL.md).
 
 Ideas and votes are welcome in [Issues](https://github.com/manishn1877/AiMitra/issues).
 

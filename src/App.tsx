@@ -201,6 +201,32 @@ export function App() {
     void ensureEngine()
   }
 
+  /** Installs the engine from a file or folder the user already has (works without internet). */
+  const handleInstallEngineFromFile = async (kind: 'file' | 'folder') => {
+    if (engineInstallingRef.current) return
+    try {
+      const { open: openDialog } = await import('@tauri-apps/plugin-dialog')
+      const picked = await openDialog(
+        kind === 'file'
+          ? { multiple: false, directory: false, filters: [{ name: 'llama.cpp engine', extensions: ['zip', 'exe'] }] }
+          : { multiple: false, directory: true },
+      )
+      if (typeof picked !== 'string') return
+      engineInstallingRef.current = true
+      setEngineInstalling(true)
+      setEngineError(null)
+      setEngineProgress({ stage: 'extracting', progress: 50 })
+      await invoke('install_engine_from_file', { path: picked })
+      setEngine(await invoke<EngineState>('check_engine'))
+    } catch (err) {
+      setEngineError(String(err))
+    } finally {
+      engineInstallingRef.current = false
+      setEngineInstalling(false)
+      setEngineProgress(null)
+    }
+  }
+
   const handleModelChange = async (modelId: string, options?: { automatic?: boolean }) => {
     if (loadingModelRef.current) return
     loadingModelRef.current = modelId
@@ -344,6 +370,7 @@ export function App() {
           installing={engineInstalling}
           error={engineError}
           onInstall={handleInstallEngine}
+          onInstallFromFile={(kind) => void handleInstallEngineFromFile(kind)}
         />
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Stay mounted so the draft and any running reply survive switching pages. */}

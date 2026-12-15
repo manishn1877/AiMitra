@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Offline install**: import the engine (zip, folder or `llama-server.exe`) and a `.gguf` model from a file, folder or USB stick, with name, size, GGUF-header and SHA-256 checks. See `docs/OFFLINE_INSTALL.md`. Verified by unit tests of the file helpers only; not yet tried on real hardware.
+
 ### Contributor experience
 - `scripts/check.sh` / `scripts/check.ps1` run the same checks as CI (with a `--fast` frontend-only mode), a Codespaces/devcontainer setup, an updated CONTRIBUTING guide with a ten-minute first pull request, and issue-template links to the troubleshooting guide and security policy.
 
