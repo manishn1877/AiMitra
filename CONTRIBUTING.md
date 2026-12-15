@@ -24,17 +24,29 @@ npm run tauri:dev
 ## Project layout
 
 ```
-src/                 React + TypeScript frontend
-  components/        ChatPanel, ChatHistory, MessageContent, ModelSelector, SettingsPanel, EngineBanner...
-  hooks/             useChat (streaming)
-  lib/               chat store, model registry, helpers (with *.test.ts files)
-src-tauri/src/main.rs  Rust backend: commands, model downloads, engine install, chat streaming, API server
-.github/workflows/   ci.yml (checks) and release.yml (Windows installer)
+src/                  React + TypeScript frontend
+  components/         ChatPanel, WorkspacePanel, AgentPanel, MessageContent, ModelSelector, SettingsPanel...
+  hooks/useChat.ts    streaming chat
+  lib/                pure, tested logic and stores (every *.ts has a *.test.ts)
+src-tauri/src/        Rust backend: main.rs plus chat, engine, runner, projects, workspace, power... modules
+docs/                 architecture, user guide, security model, roadmap
+.github/workflows/    ci.yml (checks), release.yml (Windows installer), security-audit.yml (weekly)
 ```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for conventions.
+
+## Your first pull request in about 10 minutes
+
+1. Pick an issue labelled **good first issue** (or fix a typo in `docs/`).
+2. `npm install`, then `./scripts/check.sh --fast` (Windows: `.\scripts\check.ps1 -Fast`). This only needs Node.js and shows that your setup works.
+3. Change one thing, add a test next to it, run the check again.
+4. Open the pull request. Tell us what you changed and how you tried it. Small pull requests are welcome and get reviewed first.
+
+No Rust installed? Frontend-only changes (`src/`, `docs/`) never need it. You can also open the project in a GitHub Codespace (`.devcontainer/`) to avoid installing anything.
 
 ## Before you open a pull request
 
-Run the same checks as CI:
+Run the same checks as CI (`./scripts/check.sh`, or `.\scripts\check.ps1` on Windows) or one by one:
 
 ```bash
 npm run build && npm test                      # frontend
