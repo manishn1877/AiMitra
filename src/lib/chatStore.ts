@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { messagesBefore } from './messageOps'
 
 export interface ChatMessage {
   id: string
@@ -41,6 +42,8 @@ interface ChatState {
   renameChat: (id: string, title: string) => void
   /** Removes the last message if it is from the assistant (used by Regenerate). */
   dropLastAssistant: (conversationId: string) => void
+  /** Removes a message and everything after it (used by Edit). */
+  truncateFrom: (conversationId: string, messageId: string) => void
   /** Adds a message and returns the id of the conversation it went into. */
   addMessage: (
     conversationId: string | null,
@@ -86,6 +89,13 @@ export const useChatStore = create<ChatState>()(
               ? { ...c, messages: c.messages.slice(0, -1) }
               : c
           }),
+        })),
+
+      truncateFrom: (conversationId, messageId) =>
+        set((state) => ({
+          conversations: state.conversations.map((c) =>
+            c.id === conversationId ? { ...c, messages: messagesBefore(c.messages, messageId) } : c,
+          ),
         })),
 
       addMessage: (conversationId, message) => {

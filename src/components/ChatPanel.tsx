@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Send, X, Bot, User, Zap, Paperclip, RefreshCw, Loader2, AlertTriangle, Mic, MicOff, Volume2, MessageSquarePlus } from 'lucide-react'
+import { Send, X, Bot, User, Zap, Paperclip, RefreshCw, Loader2, AlertTriangle, Mic, MicOff, Volume2, MessageSquarePlus, Pencil } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { cn } from '../lib/utils'
@@ -61,6 +61,10 @@ export function ChatPanel({
   )
   const addMessage = useChatStore((s) => s.addMessage)
   const dropLastAssistant = useChatStore((s) => s.dropLastAssistant)
+  const truncateFrom = useChatStore((s) => s.truncateFrom)
+  const activeConversationId = useChatStore((s) => s.activeId)
+  const customInstructions = usePrefs((s) => s.customInstructions)
+  const setCustomInstructions = usePrefs((s) => s.setCustomInstructions)
   const autoOpenEditor = usePrefs((s) => s.autoOpenEditor)
   const autoRunCode = usePrefs((s) => s.autoRunCode)
   const setAutoOpenEditor = usePrefs((s) => s.setAutoOpenEditor)
@@ -124,7 +128,7 @@ export function ChatPanel({
     const sent = found
       ? [...turns.slice(0, -1), { role: 'user' as const, content: withProjectContext(last.content, found.context) }]
       : turns
-    const result = await send(sent)
+    const result = await send(sent, customInstructions)
     if (result && result.text.trim()) {
       const footer = result.stopped ? '' : referencesFooter(found?.references ?? [])
       addMessage(conversationId, {
@@ -320,6 +324,21 @@ export function ChatPanel({
                   : 'bg-slate-100 dark:bg-slate-800 mr-auto text-slate-900 dark:text-slate-100 rounded-tl-sm'
               )}>
                 <MessageContent content={message.content} />
+                {message.role === 'user' && !isGenerating && activeConversationId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInput(message.content)
+                      truncateFrom(activeConversationId, message.id)
+                      textareaRef.current?.focus()
+                    }}
+                    className="btn-ghost mt-1 p-1 text-xs text-slate-500"
+                    title="Edit this message and send it again (later messages are removed)"
+                    aria-label="Edit this message"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 {message.role === 'assistant' && <MessageProject content={message.content} title={chatTitle} />}
                 <div className="flex items-center justify-end gap-2 mt-2">
                   <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -561,6 +580,20 @@ export function ChatPanel({
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <ProjectChip />
+          <details className="text-xs text-slate-600 dark:text-slate-400">
+            <summary className="cursor-pointer select-none">
+              Custom instructions{customInstructions.trim() ? ' (on)' : ''}
+            </summary>
+            <textarea
+              value={customInstructions}
+              onChange={(e) => setCustomInstructions(e.target.value)}
+              rows={3}
+              maxLength={2000}
+              className="input mt-1 w-72 text-xs"
+              placeholder="For example: Answer in Hindi. Keep explanations short. Prefer TypeScript."
+              aria-label="Custom instructions for every chat"
+            />
+          </details>
           <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
             <span>After each reply:</span>
             <label className="flex items-center gap-1">

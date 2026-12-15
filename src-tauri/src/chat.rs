@@ -274,12 +274,52 @@ impl Drop for GenerationGuard {
     }
 }
 
+/// Longest custom-instructions text that is used (characters).
+const MAX_INSTRUCTIONS_CHARS: usize = 2000;
+
+/// Adds the person's own instructions after the built-in system prompt. Empty text changes nothing.
+pub fn compose_system_prompt(base: &str, extra: Option<&str>) -> String {
+    let extra: String = extra
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(MAX_INSTRUCTIONS_CHARS)
+        .collect();
+    if extra.is_empty() {
+        base.to_string()
+    } else {
+        format!("{base}\n\nThe user's own instructions (follow them when they do not conflict with safety):\n{extra}")
+    }
+}
+
+#[cfg(test)]
+mod instruction_tests {
+    use super::compose_system_prompt;
+
+    #[test]
+    fn empty_instructions_leave_the_prompt_alone() {
+        assert_eq!(compose_system_prompt("base", None), "base");
+        assert_eq!(compose_system_prompt("base", Some("   ")), "base");
+    }
+
+    #[test]
+    fn instructions_are_appended_and_capped() {
+        let out = compose_system_prompt("base", Some("Answer in Hindi."));
+        assert!(out.starts_with("base"));
+        assert!(out.ends_with("Answer in Hindi."));
+        let long = "x".repeat(5000);
+        let capped = compose_system_prompt("b", Some(&long));
+        assert!(capped.chars().filter(|c| *c == 'x').count() == 2000);
+    }
+}
+
 #[tauri::command]
 pub async fn chat_stream(
     app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     request_id: String,
     messages: Vec<ChatTurn>,
+    instructions: Option<String>,
 ) -> Result<ChatResult, String> {
     let state_arc = state.inner().clone();
 
@@ -313,7 +353,7 @@ pub async fn chat_stream(
 
     let mut turns = vec![ChatTurn {
         role: "system".to_string(),
-        content: CHAT_SYSTEM_PROMPT.to_string(),
+        content: compose_system_prompt(CHAT_SYSTEM_PROMPT, instructions.as_deref()),
     }];
     turns.extend(trim_history(
         &merge_consecutive_roles(&cleaned),
