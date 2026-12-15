@@ -28,7 +28,7 @@ export function useChat() {
   const [error, setError] = useState<string | null>(null)
   const busyRef = useRef(false)
 
-  const send = useCallback(async (messages: ChatTurn[]): Promise<ChatResult | null> => {
+  const send = useCallback(async (messages: ChatTurn[], instructions?: string): Promise<ChatResult | null> => {
     if (busyRef.current) return null
     busyRef.current = true
     setIsGenerating(true)
@@ -48,7 +48,7 @@ export function useChat() {
           batcher.push(event.payload.text)
         }
       })
-      return await invoke<ChatResult>('chat_stream', { requestId, messages })
+      return await invoke<ChatResult>('chat_stream', { requestId, messages, instructions: instructions?.trim() || undefined })
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
       return null

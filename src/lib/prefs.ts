@@ -8,6 +8,9 @@ interface PrefsState {
   autoRunCode: boolean
   /** Send a spoken message without pressing Send. */
   voiceAutoSend: boolean
+  /** Extra instructions added to every chat (tone, language, coding style). */
+  customInstructions: string
+  setCustomInstructions: (value: string) => void
   /** Read each finished reply aloud. */
   readAloud: boolean
   setVoiceAutoSend: (value: boolean) => void
@@ -22,6 +25,8 @@ export const usePrefs = create<PrefsState>()(
       autoOpenEditor: false,
       autoRunCode: false,
       voiceAutoSend: false,
+      customInstructions: '',
+      setCustomInstructions: (value) => set({ customInstructions: value.slice(0, 2000) }),
       readAloud: false,
       setVoiceAutoSend: (value) => set({ voiceAutoSend: value }),
       setReadAloud: (value) => set({ readAloud: value }),
