@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Send, X, Bot, User, Zap, Paperclip, RefreshCw, Loader2, AlertTriangle, Mic, MicOff, Volume2, MessageSquarePlus, Pencil } from 'lucide-react'
+import { Send, X, Bot, User, Zap, Paperclip, RefreshCw, Loader2, AlertTriangle, Mic, MicOff, Volume2, MessageSquarePlus, Pencil, ArrowDown } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { cn } from '../lib/utils'
@@ -25,7 +25,7 @@ import { ReplyFeedback, openExternal, appVersion } from './ReplyFeedback'
 import { useFeedbackStore } from '../lib/feedbackStore'
 import { buildIssueUrl, countRatings } from '../lib/feedback'
 import { useVoice } from '../hooks/useVoice'
-import { canSpeak, speak, stopSpeaking } from '../lib/voice'
+import { canSpeak, speak, stopSpeaking, VOICE_LANGUAGES } from '../lib/voice'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
 
@@ -63,6 +63,8 @@ export function ChatPanel({
   const dropLastAssistant = useChatStore((s) => s.dropLastAssistant)
   const truncateFrom = useChatStore((s) => s.truncateFrom)
   const activeConversationId = useChatStore((s) => s.activeId)
+  const voiceLang = usePrefs((s) => s.voiceLang)
+  const setVoiceLang = usePrefs((s) => s.setVoiceLang)
   const customInstructions = usePrefs((s) => s.customInstructions)
   const setCustomInstructions = usePrefs((s) => s.setCustomInstructions)
   const autoOpenEditor = usePrefs((s) => s.autoOpenEditor)
@@ -94,6 +96,8 @@ export function ChatPanel({
   }, [currentModel])
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const scrollBoxRef = useRef<HTMLDivElement>(null)
+  const [nearBottom, setNearBottom] = useState(true)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { send, stop, isGenerating, streamingText: currentResponse, error } = useChat()
 
@@ -109,9 +113,18 @@ export function ChatPanel({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [])
 
+  // Follow new text only while the reader is at the bottom, so scrolling up to read is not interrupted.
   useEffect(() => {
-    scrollToBottom()
-  }, [messages, currentResponse, scrollToBottom])
+    if (nearBottom) scrollToBottom()
+  }, [messages, currentResponse, scrollToBottom, nearBottom])
+
+  // The message box grows with its text, up to a limit.
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 192)}px`
+  }, [input])
 
   const modelReady = Boolean(currentModel) && !loadingModel
 
@@ -208,7 +221,7 @@ export function ChatPanel({
   const voice = useVoice((text) => {
     if (voiceAutoSend) void submitText(text)
     else setInput((cur) => (cur ? `${cur} ${text}` : text))
-  })
+  }, voiceLang)
 
   const handleRegenerate = async () => {
     if (isGenerating || !modelReady) return
@@ -246,7 +259,14 @@ export function ChatPanel({
     <div className="flex flex-1 min-h-0 overflow-hidden">
     <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-6 scrollbar-thin">
+      <div
+        ref={scrollBoxRef}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          setNearBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 120)
+        }}
+        className="relative flex-1 overflow-y-auto p-4 space-y-6 scrollbar-thin"
+      >
         {messages.length === 0 && !isGenerating && (
           <div className="flex flex-col items-center justify-center h-full text-center text-slate-500 dark:text-slate-400">
             <LotusLoader size={88} />
@@ -415,6 +435,19 @@ export function ChatPanel({
 
         <div ref={messagesEndRef} />
       </div>
+      {!nearBottom && messages.length > 0 && (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => { setNearBottom(true); scrollToBottom() }}
+            className="btn-secondary absolute -top-12 right-4 z-10 rounded-full p-2 shadow"
+            aria-label="Scroll to the latest message"
+            title="Scroll to the latest message"
+          >
+            <ArrowDown className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Error Banner */}
       {error && (() => {
@@ -512,7 +545,7 @@ export function ChatPanel({
             }}
           />
           <div className="flex flex-col gap-2 justify-end">
-            {voice.supported && !isGenerating && (
+            {!isGenerating && (
               <button
                 type="button"
                 onClick={voice.listening ? voice.stop : voice.start}
@@ -624,6 +657,17 @@ export function ChatPanel({
             </label>
           </div>
           <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
+            <select
+              value={voiceLang}
+              onChange={(e) => setVoiceLang(e.target.value)}
+              aria-label="Voice typing language"
+              title="Voice typing language"
+              className="max-w-[9rem] rounded border border-slate-200 bg-white px-1 py-0.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+            >
+              {VOICE_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>{l.label}</option>
+              ))}
+            </select>
             {voice.supported && (
               <label className="flex items-center gap-1" title="Send a spoken message without pressing Send">
                 <input type="checkbox" checked={voiceAutoSend} onChange={(e) => setVoiceAutoSend(e.target.checked)} />

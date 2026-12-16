@@ -10,6 +10,9 @@ interface PrefsState {
   voiceAutoSend: boolean
   /** Extra instructions added to every chat (tone, language, coding style). */
   customInstructions: string
+  /** Language used for dictation. */
+  voiceLang: string
+  setVoiceLang: (value: string) => void
   setCustomInstructions: (value: string) => void
   /** Read each finished reply aloud. */
   readAloud: boolean
@@ -26,6 +29,8 @@ export const usePrefs = create<PrefsState>()(
       autoRunCode: false,
       voiceAutoSend: false,
       customInstructions: '',
+      voiceLang: 'en-IN',
+      setVoiceLang: (value) => set({ voiceLang: value }),
       setCustomInstructions: (value) => set({ customInstructions: value.slice(0, 2000) }),
       readAloud: false,
       setVoiceAutoSend: (value) => set({ voiceAutoSend: value }),

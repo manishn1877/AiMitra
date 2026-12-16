@@ -16,3 +16,12 @@
 
 ## Reporting a bug
 Open an [issue](https://github.com/manishn1877/AiMitra/issues) with: Windows version, RAM, model name, what you did, and the exact message. Never paste API keys or private code.
+
+## Voice typing does not work
+
+- The microphone button uses the speech service built into the app's web view. On some Windows computers it is missing, or it needs internet.
+- If you see "Voice typing is not built into this computer's web view": click the message box and press **Win + H** (Windows voice typing), then speak.
+- If you see "Microphone access was blocked": Windows Settings → Privacy → Microphone → allow desktop apps.
+- Pick your language next to the microphone (Hindi, Tamil, Telugu, Bengali, Marathi and more).
+- Reading replies aloud uses voices installed on the computer and works offline. For more languages, add voices in Windows Settings → Time & language → Speech.
+- Fully offline speech recognition (a local model) is planned and not built yet.
