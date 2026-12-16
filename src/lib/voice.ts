@@ -66,3 +66,26 @@ export function speak(markdown: string): void {
 export function stopSpeaking(): void {
   if (canSpeak()) window.speechSynthesis.cancel()
 }
+
+/** Languages offered for dictation (BCP-47 codes understood by the system speech service). */
+export const VOICE_LANGUAGES: { code: string; label: string }[] = [
+  { code: 'en-IN', label: 'English (India)' },
+  { code: 'en-US', label: 'English (US)' },
+  { code: 'en-GB', label: 'English (UK)' },
+  { code: 'hi-IN', label: 'हिन्दी (Hindi)' },
+  { code: 'bn-IN', label: 'বাংলা (Bengali)' },
+  { code: 'ta-IN', label: 'தமிழ் (Tamil)' },
+  { code: 'te-IN', label: 'తెలుగు (Telugu)' },
+  { code: 'mr-IN', label: 'मराठी (Marathi)' },
+  { code: 'es-ES', label: 'Español' },
+  { code: 'fr-FR', label: 'Français' },
+  { code: 'de-DE', label: 'Deutsch' },
+]
+
+export function isKnownVoiceLanguage(code: string): boolean {
+  return VOICE_LANGUAGES.some((l) => l.code === code)
+}
+
+/** Shown when this computer's web view has no speech recognition at all. */
+export const VOICE_UNSUPPORTED_MESSAGE =
+  'Voice typing is not built into this computer\'s web view. Use Windows voice typing instead: click the message box and press Win + H, then speak. (It may need internet on Windows 10.)'

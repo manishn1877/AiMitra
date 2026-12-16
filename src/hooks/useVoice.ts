@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getRecognitionCtor, voiceErrorMessage, type Recognition } from '../lib/voice'
+import { getRecognitionCtor, voiceErrorMessage, VOICE_UNSUPPORTED_MESSAGE, type Recognition } from '../lib/voice'
 
 /** Dictation through the system speech service, when the web view offers it. */
-export function useVoice(onFinal: (text: string) => void) {
+export function useVoice(onFinal: (text: string) => void, lang: string) {
   const [listening, setListening] = useState(false)
   const [interim, setInterim] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -15,10 +15,14 @@ export function useVoice(onFinal: (text: string) => void) {
 
   const start = useCallback(() => {
     const Ctor = getRecognitionCtor()
-    if (!Ctor || recRef.current) return
+    if (!Ctor) {
+      setError(VOICE_UNSUPPORTED_MESSAGE)
+      return
+    }
+    if (recRef.current) return
     setError(null)
     const rec = new Ctor()
-    rec.lang = navigator.language || 'en-US'
+    rec.lang = lang || navigator.language || 'en-US'
     rec.interimResults = true
     rec.continuous = false
     let finalText = ''
@@ -46,7 +50,7 @@ export function useVoice(onFinal: (text: string) => void) {
       recRef.current = null
       setError(voiceErrorMessage(undefined))
     }
-  }, [])
+  }, [lang])
 
   useEffect(() => () => recRef.current?.stop(), [])
 

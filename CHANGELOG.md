@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Voice typing fixes**: the microphone button is always visible, with a clear message and a Win + H tip when the web view has no speech recognition; choose the dictation language (Hindi, Tamil, Telugu, Bengali, Marathi, English variants and more). The message box grows with its text and a button jumps to the latest message; the chat no longer yanks you to the bottom while you read older text.
 - **Custom instructions** (tone, language, coding style) that are added to every chat, and an **Edit** button on your own messages to change and resend them.
 - **Lotus loader and timer**: the AiMitra lotus opens and closes while the model loads or thinks, with a running timer (stops moving when the system asks for reduced motion).
 - **Thumbs up / down on every reply.** Thumbs down offers a pre-filled GitHub issue draft; nothing is sent until the person submits it, and chat text is included only if they tick the boxes. The welcome screen shows rating counts (stored on this computer only) and a "Share an idea or problem" button.

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildIssueUrl, countRatings } from './feedback'
 import { formatElapsed } from './elapsed'
-import { speechText, voiceErrorMessage } from './voice'
+import { speechText, voiceErrorMessage, isKnownVoiceLanguage, VOICE_UNSUPPORTED_MESSAGE } from './voice'
 
 test('formatElapsed', () => {
   assert.equal(formatElapsed(0), '0:00')
@@ -49,4 +49,10 @@ test('speechText drops code and markup', () => {
 test('voiceErrorMessage is helpful', () => {
   assert.ok(voiceErrorMessage('not-allowed').includes('Microphone'))
   assert.ok(voiceErrorMessage(undefined).includes('type'))
+})
+
+test('voice languages and fallback hint', () => {
+  assert.ok(isKnownVoiceLanguage('hi-IN'))
+  assert.ok(!isKnownVoiceLanguage('xx-XX'))
+  assert.ok(VOICE_UNSUPPORTED_MESSAGE.includes('Win + H'))
 })
