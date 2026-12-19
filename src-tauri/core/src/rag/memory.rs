@@ -229,12 +229,15 @@ pub fn search(conn: &Connection, q: &MemoryQuery) -> Result<Vec<Memory>> {
     Ok(out)
 }
 
-/// What the app should inject for a prompt: pinned memories plus the best search matches.
+/// What the app should inject for a prompt: pinned memories, standing `preference` / `instruction`
+/// memories (they apply to every chat; capped at 10), plus the best search matches for the rest.
 pub fn relevant(conn: &Connection, q: &MemoryQuery) -> Result<Vec<Memory>> {
     let scopes = scope_list(&q.project);
     let mut out: Vec<Memory> = list(conn, &MemoryFilter { status: Some("active".into()), ..Default::default() })?
         .into_iter()
-        .filter(|m| m.pinned && m.enabled && scopes.contains(&m.scope))
+        .filter(|m| m.enabled && scopes.contains(&m.scope))
+        .filter(|m| m.pinned || matches!(m.kind.as_str(), "preference" | "instruction"))
+        .take(10 + 20)
         .collect();
     let mut seen: HashSet<String> = out.iter().map(|m| m.id.clone()).collect();
     for m in search(conn, q)? {
@@ -404,6 +407,16 @@ mod tests {
         assert!(block.starts_with("<memory_context>") && block.ends_with("</memory_context>"));
         assert!(get(&c, &p.id).unwrap().last_used_at.is_some());
         assert_eq!(inject_block(&c, &got, 20).unwrap(), "");
+    }
+
+    #[test]
+    fn standing_preferences_apply_without_a_keyword_match() {
+        let c = test_conn();
+        create(&c, "global", "preference", "Prefers short answers", "user").unwrap();
+        create(&c, "global", "fact", "Owns a bicycle", "user").unwrap();
+        let got = relevant(&c, &MemoryQuery { text: "explain ownership".into(), ..Default::default() }).unwrap();
+        assert_eq!(got.len(), 1, "the preference applies, the unrelated fact does not");
+        assert_eq!(got[0].kind, "preference");
     }
 
     #[test]
