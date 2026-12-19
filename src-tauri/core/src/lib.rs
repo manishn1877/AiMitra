@@ -9,9 +9,11 @@
 //! * [`netguard`]  – SSRF-safe URL validation for agent web access.
 //! * [`vector`]    – cosine similarity and rank fusion.
 
+pub mod analysis;
 pub mod error;
 pub mod mcp;
 pub mod netguard;
+pub mod prompt;
 pub mod providers;
 pub mod rag;
 pub mod secrets;

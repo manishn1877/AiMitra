@@ -360,6 +360,27 @@ impl Store {
         Ok(out)
     }
 
+    /// Messages from the root down to `message_id` (inclusive), oldest first.
+    pub fn path_to(&self, message_id: &str) -> Result<Vec<Message>> {
+        let c = self.conn.lock();
+        let mut chain = Vec::new();
+        let mut seen = HashSet::new();
+        let mut cur = Some(message_id.to_string());
+        while let Some(id) = cur {
+            if !seen.insert(id.clone()) {
+                break;
+            }
+            let m = c
+                .query_row(&format!("SELECT {MSG_COLS} FROM messages WHERE id=?1"), [&id], msg_from_row)
+                .optional()?
+                .ok_or_else(|| Error::NotFound(format!("message {id}")))?;
+            cur = m.parent_id.clone();
+            chain.push(m);
+        }
+        chain.reverse();
+        Ok(chain)
+    }
+
     /// Makes `message_id` current, descending to the last child at each level so the newest
     /// continuation of that branch is shown.
     pub fn switch_branch(&self, message_id: &str) -> Result<()> {

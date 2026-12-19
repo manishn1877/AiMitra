@@ -248,3 +248,14 @@ fn rag_tables_share_the_database_and_tool_log_persists() {
     let l = s.tool_log_recent(10).unwrap();
     assert_eq!(l[0]["decision"], "allow_once");
 }
+
+#[test]
+fn path_to_walks_from_root() {
+    let s = store();
+    let (c, u, a) = chat(&s);
+    let other = s.add_message(&c.id, Some(&u.id), "assistant", "alt", None, json!({})).unwrap();
+    let p = s.path_to(&a.id).unwrap();
+    assert_eq!(p.iter().map(|m| m.id.clone()).collect::<Vec<_>>(), vec![u.id.clone(), a.id]);
+    assert_eq!(s.path_to(&other.id).unwrap().len(), 2);
+    assert!(s.path_to("nope").is_err());
+}
