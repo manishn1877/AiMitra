@@ -1293,7 +1293,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         })
         .invoke_handler(tauri::generate_handler![
             hub::providers_list, hub::provider_presets, hub::provider_save, hub::provider_delete, hub::provider_test, hub::provider_models, hub::models_all,
-            hub::chat_send, hub::chat_cancel, hub::chat_compare, hub::conv_compact, hub::conv_clear_summary,
+            hub::chat_send, hub::chat_raw, hub::chat_cancel, hub::chat_compare, hub::conv_compact, hub::conv_clear_summary,
             hub::doc_ingest, hub::doc_ingest_text, hub::doc_list, hub::doc_delete, hub::doc_search, hub::doc_summarize, hub::embeddings_sync,
             hub::tool_approval_respond, hub::agent_request_approval, hub::mcp_get_config, hub::mcp_set_config, hub::mcp_status, hub::mcp_start, hub::mcp_stop, hub::mcp_restart,
             hub::mcp_tools, hub::mcp_set_policy, hub::mcp_set_tool_enabled, hub::mcp_log, hub::mcp_call,

@@ -283,6 +283,9 @@ pub struct SendArgs {
     pub regenerate_of: Option<String>,
     #[serde(default)]
     pub now: String,
+    /// What the model should see instead of the stored text of the final user message
+    /// (used to add project-code context without saving it in the chat).
+    pub prompt_override: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -429,7 +432,7 @@ pub async fn chat_send(
     // --- prompt ---------------------------------------------------------------------------
     let context_tokens = if is_local { st.model_state.lock().context_length } else { 0 };
     let history = prompt::after_watermark(&path, conv.summary_upto.as_deref()).to_vec();
-    let messages = prompt::build_messages(&prompt::PromptInputs {
+    let mut messages = prompt::build_messages(&prompt::PromptInputs {
         persona_prompt: persona.as_ref().map(|p| p.system_prompt.as_str()),
         custom_instructions: custom.as_deref(),
         memory_block: &memory_block,
@@ -439,6 +442,11 @@ pub async fn chat_send(
         char_budget: if context_tokens > 0 { prompt::char_budget_for_context(context_tokens) } else { 60_000 },
         now: &args.now,
     });
+    if let Some(over) = args.prompt_override.as_deref().filter(|o| !o.trim().is_empty()) {
+        if let Some(last) = messages.iter_mut().rev().find(|m| m.role == providers::Role::User) {
+            last.content = over.to_string();
+        }
+    }
     let params = args.params.merged_over(&persona.as_ref().map(|p| persona_params(&p.params)).unwrap_or_default()).merged_over(&base_params(&settings));
     let req = ChatRequest { model: args.model.clone(), messages, params };
 
@@ -467,6 +475,39 @@ pub async fn chat_send(
     }
     let assistant = hub.store.add_message(&conv.id, Some(&user_msg.id), "assistant", &outcome.text, Some(&model_ref), meta).map_err(s)?;
     Ok(SendResult { conversation_id: conv.id, user_message: new_user, assistant_message: assistant, sources, outcome, suggested_memories: suggested })
+}
+
+/// Stateless streaming call (agents, tools): nothing is saved, no memory or documents are added.
+#[tauri::command]
+pub async fn chat_raw(
+    app: AppHandle,
+    hub: State<'_, Arc<Hub>>,
+    state: State<'_, Arc<AppState>>,
+    request_id: String,
+    provider_id: String,
+    model: String,
+    messages: Vec<ChatMessage>,
+    params: Option<GenParams>,
+) -> Result<ChatOutcome, String> {
+    let (hub, st) = (hub.inner().clone(), state.inner().clone());
+    if messages.is_empty() {
+        return Err("There is no message to send.".into());
+    }
+    let cfg = resolve(&hub, &st, &provider_id).await?;
+    let _guard = if provider_id == LOCAL_ID { Some(GenerationGuard::start(&st)?.0) } else { None };
+    let settings = st.settings.read().await.clone();
+    let req = ChatRequest { model, messages, params: params.unwrap_or_default().merged_over(&base_params(&settings)) };
+    let token = hub.new_token(&request_id);
+    let (app2, rid) = (app.clone(), request_id.clone());
+    let out = providers::stream_chat(&hub.http, &cfg, &req, &token, &mut |t: &str| {
+        let _ = app2.emit("chat:token", json!({ "requestId": rid, "text": t }));
+    })
+    .await;
+    hub.streams.lock().remove(&request_id);
+    if provider_id == LOCAL_ID {
+        *st.last_model_activity.write().await = Instant::now();
+    }
+    out.map_err(s)
 }
 
 #[tauri::command]
