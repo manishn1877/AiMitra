@@ -26,7 +26,7 @@ mod tests;
 
 pub use client::{Client, RawTool};
 pub use config::{McpConfig, ServerConfig, ServerOptions, Transport};
-pub use log::{redact_args, LogDecision, LogSink, ToolLog, ToolLogEntry};
+pub use log::{redact_args, scrub as scrub_secrets, LogDecision, LogSink, ToolLog, ToolLogEntry};
 pub use manager::{assign_qualified_names, McpManager, ServerState, ServerStatus, ToolInfo};
 pub use policy::{
     classify, effective_policy, with_timeout, ApprovalDecision, ApprovalRequest, Approver,

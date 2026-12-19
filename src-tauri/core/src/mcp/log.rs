@@ -47,7 +47,7 @@ fn secret_key(k: &str) -> bool {
     ["key", "token", "secret", "password", "authorization", "credential"].iter().any(|w| k.contains(w))
 }
 
-pub(crate) fn scrub(v: &Value) -> Value {
+pub fn scrub(v: &Value) -> Value {
     match v {
         Value::Object(m) => Value::Object(
             m.iter().map(|(k, v)| (k.clone(), if secret_key(k) { Value::String("***".into()) } else { scrub(v) })).collect(),

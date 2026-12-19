@@ -40,6 +40,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1.6", features = ["v4", "serde"] }
 parking_lot = "0.13"
+tokio-util = "0.7"
 
 which = "8"
 aimitra-core = { path = "core" }
