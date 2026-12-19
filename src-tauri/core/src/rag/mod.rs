@@ -26,6 +26,11 @@ use rusqlite::Connection;
 
 pub const SCOPE_GLOBAL: &str = "global";
 
+/// Safe FTS5 MATCH expression for arbitrary user text (None if it has no searchable words).
+pub fn fts_query_public(text: &str) -> Option<String> {
+    retrieve::fts_query(text)
+}
+
 pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
