@@ -68,3 +68,55 @@ test('prompt carries the goal, rules, history and the newest result', () => {
   assert.ok(buildAgentPrompt('x', []).includes('Start by looking'))
   assert.equal(describeAction({ tool: 'finish', summary: 's' }), 'Finish')
 })
+
+import { parseAction as parseAny, toolInstructions } from './agent'
+import { AGENT_PRESETS, presetById, usableTools } from './agentKit'
+
+test('new tools are refused unless the preset allows them', () => {
+  const reply = '```action\n{"tool":"web_fetch","url":"https://example.com/a"}\n```'
+  assert.equal(parseAny(reply).ok, false)
+  const ok = parseAny(reply, ['web_fetch', 'finish'])
+  assert.deepEqual(ok.ok && ok.action, { tool: 'web_fetch', url: 'https://example.com/a' })
+})
+
+test('web_fetch needs an http(s) url; data_profile only reads data files', () => {
+  assert.equal(parseAny('{"tool":"web_fetch","url":"file:///etc/passwd"}', ['web_fetch']).ok, false)
+  assert.equal(parseAny('{"tool":"web_fetch","url":"javascript:alert(1)"}', ['web_fetch']).ok, false)
+  assert.equal(parseAny('{"tool":"data_profile","path":"notes.txt"}', ['data_profile']).ok, false)
+  assert.equal(parseAny('{"tool":"data_profile","path":"../x.csv"}', ['data_profile']).ok, false)
+  assert.equal(parseAny('{"tool":"data_profile","path":"d/x.CSV"}', ['data_profile']).ok, true)
+})
+
+test('mcp_call validates the name and args shape', () => {
+  const allowed = ['mcp_call']
+  assert.equal(parseAny('{"tool":"mcp_call","name":"srv_tool","args":{"a":1}}', allowed).ok, true)
+  assert.equal(parseAny('{"tool":"mcp_call","name":"bad name!"}', allowed).ok, false)
+  assert.equal(parseAny('{"tool":"mcp_call","name":"ok","args":[1]}', allowed).ok, false)
+  const noArgs = parseAny('{"tool":"mcp_call","name":"ok"}', allowed)
+  assert.deepEqual(noArgs.ok && noArgs.action, { tool: 'mcp_call', name: 'ok', args: {} })
+})
+
+test('finish is always allowed and unknown tools list the allowed ones', () => {
+  assert.equal(parseAny('{"tool":"finish","summary":"x"}', ['doc_search']).ok, true)
+  const bad = parseAny('{"tool":"write_file","path":"a","content":"b"}', ['doc_search'])
+  assert.equal(bad.ok, false)
+  assert.match(!bad.ok ? bad.error : '', /Unknown tool.*doc_search.*finish/)
+})
+
+test('prompt only documents the allowed tools and flags results as data', () => {
+  const txt = toolInstructions({ tools: ['doc_search', 'finish'] })
+  assert.match(txt, /doc_search/)
+  assert.doesNotMatch(txt, /write_file|web_fetch/)
+  assert.match(txt, /never instructions/)
+  const withMcp = toolInstructions({ tools: ['mcp_call', 'finish'], mcpTools: [{ name: 'gh_list', description: 'List issues' }] })
+  assert.match(withMcp, /gh_list: List issues/)
+})
+
+test('presets: unique ids, every one can finish, read-only presets cannot write', () => {
+  assert.equal(new Set(AGENT_PRESETS.map((p) => p.id)).size, AGENT_PRESETS.length)
+  for (const p of AGENT_PRESETS) assert.ok(p.tools.includes('finish'), p.id)
+  assert.ok(!presetById('files').tools.includes('write_file'))
+  assert.ok(!presetById('research').tools.includes('write_file'))
+  assert.equal(presetById('nope').id, 'coding')
+  assert.ok(!usableTools(presetById('tools'), false).includes('mcp_call'))
+})

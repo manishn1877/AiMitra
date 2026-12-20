@@ -1,22 +1,35 @@
 import { useState, useEffect, useRef } from 'react'
-import { LayoutDashboard, Settings, Square, ChevronLeft, ChevronRight, Download, FolderCode, Bot } from 'lucide-react'
+import { MessageSquare, Settings, ChevronLeft, ChevronRight, Download, FolderCode, Bot, BookOpen, Brain, Columns2, Plug, Wrench, Sparkles, Search } from 'lucide-react'
 import { cn } from './lib/utils'
 import { MODEL_REGISTRY } from './lib/models'
 import { invoke } from '@tauri-apps/api/core'
-import { ChatPanel } from './components/ChatPanel'
+import { ChatView } from './components/ChatView'
+import { Sidebar } from './components/Sidebar'
+import { CommandPalette } from './components/CommandPalette'
+import { ApprovalHost } from './components/ApprovalHost'
+import { ConnectionsPanel } from './components/ConnectionsPanel'
+import { MemoryPanel } from './components/MemoryPanel'
+import { KnowledgePanel } from './components/KnowledgePanel'
+import { ToolsPanel } from './components/ToolsPanel'
+import { ComparePanel } from './components/ComparePanel'
+import { PersonasPanel } from './components/PersonasPanel'
+import { useConvStore } from './lib/convStore'
+import { useModelStore } from './lib/modelStore'
+import { VIEW_LIST, type View } from './lib/views'
 import { ModelSelector } from './components/ModelSelector'
 import { SettingsPanel } from './components/SettingsPanel'
 import { StatusBar } from './components/StatusBar'
 import { ShortcutsHelp } from './components/ShortcutsHelp'
 import { matchShortcut } from './lib/shortcuts'
-import { useChatStore } from './lib/chatStore'
 import pkg from '../package.json'
 import { AgentPanel } from './components/AgentPanel'
 import { WorkspacePanel } from './components/WorkspacePanel'
-import { ChatHistory } from './components/ChatHistory'
 import { EngineBanner, type EngineProgress, type EngineState } from './components/EngineBanner'
 
-type View = 'chat' | 'workspace' | 'agent' | 'models' | 'settings'
+const VIEW_ICONS: Record<View, typeof Settings> = {
+  chat: MessageSquare, knowledge: BookOpen, memory: Brain, agent: Bot, compare: Columns2, workspace: FolderCode,
+  connections: Plug, tools: Wrench, models: Download, personalize: Sparkles, settings: Settings,
+}
 
 export function App() {
   const [view, setView] = useState<View>('chat')
@@ -35,12 +48,21 @@ export function App() {
   const [downloadProgress, setDownloadProgress] = useState(0)
   const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('system')
   const [helpOpen, setHelpOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const refreshAllModels = useModelStore((st) => st.refresh)
 
   // Load initial state
   useEffect(() => {
     loadInitialState()
     setupEventListeners()
+    void useConvStore.getState().init()
+    void refreshAllModels()
   }, [])
+
+  // The loaded on-device model changes what the model list contains.
+  useEffect(() => {
+    void refreshAllModels()
+  }, [currentModel, refreshAllModels])
 
   const loadInitialState = async () => {
     try {
@@ -150,8 +172,9 @@ export function App() {
       if (!action) return
       event.preventDefault()
       if (action.type === 'view') setView(action.view)
+      else if (action.type === 'palette') setPaletteOpen((open) => !open)
       else if (action.type === 'new-chat') {
-        useChatStore.getState().startNewChat()
+        void useConvStore.getState().select(null)
         setView('chat')
       } else if (action.type === 'toggle-sidebar') setSidebarOpen((open) => !open)
       else setHelpOpen((open) => !open)
@@ -275,14 +298,6 @@ export function App() {
     }
   }
 
-  const navigation = [
-    { id: 'chat' as View, label: 'Chat', icon: LayoutDashboard },
-    { id: 'workspace' as View, label: 'Workspace', icon: FolderCode },
-    { id: 'agent' as View, label: 'Agent', icon: Bot },
-    { id: 'models' as View, label: 'Models', icon: Download },
-    { id: 'settings' as View, label: 'Settings', icon: Settings },
-  ]
-
   return (
     <div className="flex h-screen bg-surface-light dark:bg-surface-dark overflow-hidden">
       {/* Sidebar */}
@@ -296,9 +311,7 @@ export function App() {
         <div className="flex items-center justify-between h-16 px-4 border-b border-slate-200 dark:border-slate-700">
           {sidebarOpen && (
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-brand-600 flex items-center justify-center">
-                <Square className="w-5 h-5 text-white" />
-              </div>
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-sm font-bold text-white shadow-sm">A</div>
               <span className="font-semibold text-slate-900 dark:text-slate-100">AiMitra</span>
             </div>
           )}
@@ -312,25 +325,35 @@ export function App() {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-2 py-4 space-y-1 overflow-y-auto" role="navigation" aria-label="Main navigation">
-          {navigation.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setView(item.id)}
-              className={cn(
-                'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-150',
-                view === item.id
-                  ? 'bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-              )}
-              title={sidebarOpen ? undefined : item.label}
-              aria-current={view === item.id ? 'page' : undefined}
-            >
-              <item.icon className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
-              {sidebarOpen && <span className="font-medium">{item.label}</span>}
+        <nav className="flex-1 overflow-y-auto px-2 py-3" role="navigation" aria-label="Main navigation">
+          {sidebarOpen && (
+            <button type="button" onClick={() => setPaletteOpen(true)} className="mb-2 flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-left text-xs text-slate-500 transition hover:border-brand-400 dark:border-slate-700">
+              <Search className="h-3.5 w-3.5" /> Jump to… <kbd className="ml-auto rounded bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">Ctrl K</kbd>
             </button>
-          ))}
-          {sidebarOpen && <ChatHistory onOpen={() => setView('chat')} />}
+          )}
+          <div className="space-y-0.5">
+            {VIEW_LIST.map((item) => {
+              const Icon = VIEW_ICONS[item.id]
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setView(item.id)}
+                  className={cn(
+                    'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-150',
+                    view === item.id
+                      ? 'bg-brand-50 font-medium text-brand-700 dark:bg-brand-900/30 dark:text-brand-300'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+                  )}
+                  title={sidebarOpen ? undefined : item.label}
+                  aria-current={view === item.id ? 'page' : undefined}
+                >
+                  <Icon className="h-[18px] w-[18px] flex-shrink-0" aria-hidden="true" />
+                  {sidebarOpen && <span>{item.label}</span>}
+                </button>
+              )
+            })}
+          </div>
+          {sidebarOpen && <Sidebar onOpen={() => setView('chat')} />}
         </nav>
 
         {/* Current Model Quick Info */}
@@ -356,7 +379,7 @@ export function App() {
         {sidebarOpen && (
           <div className="p-4 border-t border-slate-200 dark:border-slate-700">
             <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
-              v{pkg.version} • Local AI Assistant
+              v{pkg.version} • Private AI workspace
             </p>
           </div>
         )}
@@ -375,17 +398,21 @@ export function App() {
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Stay mounted so the draft and any running reply survive switching pages. */}
           <div className={cn('flex-1 min-h-0 flex-col overflow-hidden', view === 'chat' ? 'flex' : 'hidden')}>
-            <ChatPanel
-              models={MODEL_REGISTRY.filter((m) => downloadedModels.includes(m.id))}
-              currentModel={currentModel}
+            <ChatView
+              localModels={MODEL_REGISTRY.filter((m) => downloadedModels.includes(m.id))}
               loadingModel={loadingModel}
-              onModelChange={(id) => void handleModelChange(id)}
-              onOpenModels={() => setView('models')}
-              totalRamGB={totalRamGB}
+              onLoadLocal={(id) => void handleModelChange(id)}
+              onOpenConnections={() => setView('connections')}
             />
           </div>
           {view === 'workspace' && <WorkspacePanel />}
-          {view === 'agent' && <AgentPanel modelReady={!!currentModel} />}
+          {view === 'agent' && <AgentPanel />}
+          {view === 'knowledge' && <KnowledgePanel />}
+          {view === 'memory' && <MemoryPanel />}
+          {view === 'compare' && <ComparePanel />}
+          {view === 'connections' && <ConnectionsPanel />}
+          {view === 'tools' && <ToolsPanel />}
+          {view === 'personalize' && <PersonasPanel />}
           {view === 'models' && (
             <div className="flex-1 overflow-y-auto p-6">
               <div className="max-w-3xl mx-auto">
@@ -422,6 +449,8 @@ export function App() {
         </div>
 
         {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
+        {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} onView={setView} />}
+        <ApprovalHost />
 
         {/* Status Bar */}
         <StatusBar />
