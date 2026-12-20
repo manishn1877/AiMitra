@@ -28,6 +28,9 @@ Your code and questions never leave your computer.
 - **Switch models in the chat.** Pick any downloaded model from the list under the message box. A model you download is activated automatically.
 - **A workspace for your projects.** File explorer and editor, Git status/diff/commit, snapshots you can restore, and a dev server (`npm run dev`) with a live link, all inside the app.
 - **An agent that asks first.** Give it a goal; it reads files and proposes changes, and **every change waits for your approval** with a diff. It cannot run commands.
+- **Any model, one app (0.4).** Use the on-device engine, Ollama, LM Studio, OpenAI-compatible servers, Anthropic or Gemini; compare them side by side. Keys are kept in the OS keychain.
+- **Your documents and memory (0.4).** Ask questions across PDF/Word/text/code files with citations; a memory you approve and can inspect.
+- **Agents and tools (0.4).** Research, coding, file, document, planning and data agents, plus an MCP client with per-tool approval. See [docs/NEXT_GEN_ARCHITECTURE.md](docs/NEXT_GEN_ARCHITECTURE.md).
 - **Open API.** A local server on `127.0.0.1` for tools that speak the OpenAI completions format.
 
 ## Quick start

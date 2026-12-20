@@ -479,6 +479,7 @@ pub async fn chat_send(
 
 /// Stateless streaming call (agents, tools): nothing is saved, no memory or documents are added.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // injected Tauri state counts toward the limit
 pub async fn chat_raw(
     app: AppHandle,
     hub: State<'_, Arc<Hub>>,
@@ -540,6 +541,7 @@ pub struct CompareResult {
 /// Sends one prompt to several models at once. Nothing is saved; tokens stream as
 /// `chat:token` events with requestId `"<requestId>:<index>"`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // injected Tauri state counts toward the limit
 pub async fn chat_compare(
     app: AppHandle,
     hub: State<'_, Arc<Hub>>,

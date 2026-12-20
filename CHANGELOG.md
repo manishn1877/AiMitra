@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - unreleased
+
+AiMitra becomes a multi-provider AI workspace. This release is built and unit-tested, but has **not** been run on real Windows hardware, against real cloud accounts, or with a real OS keychain; see "Known limits" in `docs/NEXT_GEN_ARCHITECTURE.md`.
+
+### Added
+- **Any model, one chat.** Connect Ollama, LM Studio, OpenAI-compatible servers (OpenAI, OpenRouter, vLLM…), Anthropic and Google Gemini next to the built-in on-device engine. Model discovery, connection test, streaming and Stop for every provider. API keys live in the operating-system keychain (owner-only file fallback), never in the database or logs.
+- **Compare models**: one prompt to 2-4 models side by side, with timing. Nothing is saved.
+- **Conversations are a tree.** Edit-and-resend and Regenerate keep the old version as a sibling you can flip back to (1/2, 2/2); branch any reply into a new chat; folders, pin, archive, full-text search (`folder:`, `pinned:`, `archived:`); export as Markdown or JSON; import JSON. Chats moved from localStorage to a SQLite database; old chats are imported once and the old data is kept as a backup key.
+- **Knowledge**: add PDF, DOCX, TXT, Markdown, CSV, JSON and code files. Answers cite passages as [1], [2] with a sources strip. Hybrid keyword + semantic search; semantic search only runs when you pick an embedding model, otherwise it is keyword-only and says so.
+- **Memory** you control: nothing is saved without approval; suggestions wait in a banner and in Memory; edit, pin, disable, export, import, delete all. Preferences always apply, other memories are retrieved by relevance.
+- **Agents**: Research, Coding, File analysis, Documents, Planning, Data analysis and External tools, each with its own tool allow-list. File changes show a diff; web fetches and tool calls need approval; web fetches are SSRF-guarded; tool output is treated as data.
+- **MCP client** (stdio and Streamable HTTP): config in the standard `mcpServers` JSON, tool discovery, per-tool Ask / Always / Never policy, enable switches, server status, stderr tail and an activity log with secrets masked.
+- **Personas**, parameters (temperature, max tokens), custom instructions, command palette (Ctrl+K), Ctrl+1-9 page shortcuts, conversation compaction (non-destructive summary).
+- New pure-Rust crate `aimitra-core` (providers, RAG, memory, MCP, store, SSRF guard) with its own tests.
+
+### Changed
+- New navigation and visual refresh (bundled Inter and JetBrains Mono fonts; light and dark themes).
+- The Google Fonts request was removed: AiMitra no longer contacts any font server.
+
+### Known behaviour changes
+- Auto-open-in-editor / auto-run-code after a reply were part of the old chat panel and are not wired into the new chat view yet (Code blocks still have Run / VS Code buttons).
+
 ## [Unreleased]
 
 ### Added

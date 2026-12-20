@@ -325,13 +325,13 @@ export function App() {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto px-2 py-3" role="navigation" aria-label="Main navigation">
+        <nav className="flex min-h-0 flex-1 flex-col px-2 py-3" role="navigation" aria-label="Main navigation">
           {sidebarOpen && (
             <button type="button" onClick={() => setPaletteOpen(true)} className="mb-2 flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-left text-xs text-slate-500 transition hover:border-brand-400 dark:border-slate-700">
               <Search className="h-3.5 w-3.5" /> Jump to… <kbd className="ml-auto rounded bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">Ctrl K</kbd>
             </button>
           )}
-          <div className="space-y-0.5">
+          <div className="space-y-0.5 flex-shrink-0">
             {VIEW_LIST.map((item) => {
               const Icon = VIEW_ICONS[item.id]
               return (
@@ -339,7 +339,7 @@ export function App() {
                   key={item.id}
                   onClick={() => setView(item.id)}
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-150',
+                    'flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-all duration-150',
                     view === item.id
                       ? 'bg-brand-50 font-medium text-brand-700 dark:bg-brand-900/30 dark:text-brand-300'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100',
@@ -353,7 +353,7 @@ export function App() {
               )
             })}
           </div>
-          {sidebarOpen && <Sidebar onOpen={() => setView('chat')} />}
+          {sidebarOpen && <div className="min-h-0 flex-1 overflow-y-auto"><Sidebar onOpen={() => setView('chat')} /></div>}
         </nav>
 
         {/* Current Model Quick Info */}
