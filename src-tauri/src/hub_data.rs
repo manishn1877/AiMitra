@@ -95,6 +95,16 @@ pub fn message_delete(hub: H, id: String) -> Result<(), String> {
     hub.store.delete_message_subtree(&id).map_err(s)
 }
 
+/// Adds an assistant note (for example the output of "run code after each reply") under the
+/// current end of the conversation. Notes are marked in `meta` so the UI can style them.
+#[tauri::command]
+pub fn message_append_note(hub: H, conversation_id: String, content: String) -> Result<Message, String> {
+    let conv = hub.store.get_conversation(&conversation_id).map_err(s)?;
+    hub.store
+        .add_message(&conversation_id, conv.current_message_id.as_deref(), "assistant", &content, Some("aimitra"), serde_json::json!({ "note": true }))
+        .map_err(s)
+}
+
 #[tauri::command]
 pub fn message_get(hub: H, id: String) -> Result<Message, String> {
     hub.store.get_message(&id).map_err(s)

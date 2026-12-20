@@ -14,7 +14,9 @@ pub mod chunker;
 pub mod index;
 pub mod loaders;
 pub mod memory;
+pub mod office;
 pub mod retrieve;
+pub mod settings;
 
 pub use chunker::{Chunk, ChunkOptions};
 pub use index::{DocumentRecord, IngestOptions, PendingChunk};

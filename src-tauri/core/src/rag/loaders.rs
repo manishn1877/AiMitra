@@ -25,7 +25,7 @@ pub struct Page {
 #[serde(rename_all = "camelCase")]
 pub struct LoadedDoc {
     pub title: String,
-    /// text | markdown | csv | json | code | docx | pdf
+    /// text | markdown | csv | json | code | html | docx | pptx | xlsx | pdf
     pub kind: String,
     pub mime: String,
     pub pages: Vec<Page>,
@@ -43,8 +43,18 @@ const TEXT_EXTS: &[&str] = &["txt", "log", "text", "rst", "adoc", "org", "tex"];
 const BINARY_EXTS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "bmp", "webp", "ico", "exe", "dll", "so", "dylib", "bin", "zip", "gz", "tar", "7z",
     "rar", "mp3", "mp4", "mov", "avi", "mkv", "wav", "flac", "ttf", "otf", "woff", "woff2", "class", "jar", "o",
-    "a", "iso", "gguf", "xlsx", "pptx", "doc", "xls", "ppt",
+    "a", "iso", "gguf",
 ];
+
+/// Whether folder indexing should even try this file (by extension). Single files the user picks
+/// themselves are still tried with any extension.
+pub fn is_indexable(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let Some((_, ext)) = lower.rsplit_once('.') else { return false };
+    matches!(ext, "pdf" | "docx" | "pptx" | "xlsx" | "csv" | "tsv" | "json" | "md" | "markdown" | "mdx" | "html" | "htm" | "xhtml")
+        || TEXT_EXTS.contains(&ext)
+        || CODE_EXTS.contains(&ext)
+}
 
 pub fn load(path: &Path) -> Result<LoadedDoc> {
     load_with(path, DEFAULT_MAX_BYTES)
@@ -89,6 +99,12 @@ pub fn load_bytes(name: &str, data: &[u8]) -> Result<LoadedDoc> {
     let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or(lower.as_str());
     let (kind, mime, pages) = match ext {
         "pdf" => ("pdf", "application/pdf", pdf_pages(data)?),
+        "pptx" => ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", super::office::pptx_pages(data)?),
+        "xlsx" => ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", super::office::xlsx_pages(data)?),
+        "html" | "htm" | "xhtml" => ("html", "text/html", vec![page(crate::netguard::html_to_text(&decode_text(data)?))]),
+        "doc" | "xls" | "ppt" => {
+            return Err(Error::Invalid(format!("old Office files (.{ext}) are not supported; save a copy as .{}x and add that", ext)));
+        }
         "docx" => ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx_pages(data, MAX_DOCX_XML_BYTES)?),
         "csv" => ("csv", "text/csv", csv_pages(&decode_text(data)?, b',')),
         "tsv" => ("csv", "text/tab-separated-values", csv_pages(&decode_text(data)?, b'\t')),
@@ -520,6 +536,26 @@ mod tests {
         assert!(load_bytes("bad.pdf", b"").is_err());
         let blank = fixtures::pdf(&[""]);
         assert!(load_bytes("blank.pdf", &blank).is_err());
+    }
+
+    #[test]
+    fn office_and_html_files_load_with_kinds_and_metadata() {
+        let d = load_bytes("deck.pptx", &super::super::office::fixtures::pptx(&["Hello|World"], &[])).unwrap();
+        assert_eq!((d.kind.as_str(), d.pages[0].label.as_deref()), ("pptx", Some("slide 1")));
+        let x = load_bytes("book.XLSX", &super::super::office::fixtures::xlsx()).unwrap();
+        assert_eq!((x.kind.as_str(), x.pages.len()), ("xlsx", 2));
+        let h = load_bytes("page.html", b"<html><head><style>p{}</style><script>alert(1)</script></head><body><h1>Title</h1><p>Body text</p></body></html>").unwrap();
+        assert_eq!(h.kind, "html");
+        let t = &h.pages[0].text;
+        assert!(t.contains("Title") && t.contains("Body text") && !t.contains("alert") && !t.contains("<p>"), "{t}");
+    }
+
+    #[test]
+    fn old_office_formats_explain_what_to_do() {
+        for n in ["a.doc", "a.xls", "a.ppt"] {
+            let e = load_bytes(n, b"\xD0\xCF\x11\xE0").unwrap_err().to_string();
+            assert!(e.contains("not supported") && e.contains("save a copy"), "{e}");
+        }
     }
 
     #[test]

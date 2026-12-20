@@ -26,7 +26,10 @@ import { safeFileName, withProjectContext, type AttachedFile } from '../lib/chat
 import { collectProjectFiles } from '../lib/projectFiles'
 import { fetchProjectContext } from '../lib/projectStore'
 import { usePrefs } from '../lib/prefs'
-import { canSpeak, speak, stopSpeaking } from '../lib/voice'
+import { canSpeak, speak, stopSpeaking, VOICE_LANGUAGES } from '../lib/voice'
+import { contextUsage } from '../lib/contextMeter'
+import { parseMessageParts, runnableLanguage } from '../lib/messageParts'
+import { formatRunOutput, needsKeyboard, type RunOutput } from '../lib/chatTools'
 import type { ModelInfo as LocalModel } from '../lib/models'
 
 const MAX_ATTACHMENTS = 3
@@ -58,6 +61,15 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
   const chat = useChat()
   const voiceLang = usePrefs((s) => s.voiceLang)
   const readAloud = usePrefs((s) => s.readAloud)
+  const setReadAloud = usePrefs((s) => s.setReadAloud)
+  const setVoiceLang = usePrefs((s) => s.setVoiceLang)
+  const voiceAutoSend = usePrefs((s) => s.voiceAutoSend)
+  const setVoiceAutoSend = usePrefs((s) => s.setVoiceAutoSend)
+  const autoOpenEditor = usePrefs((s) => s.autoOpenEditor)
+  const setAutoOpenEditor = usePrefs((s) => s.setAutoOpenEditor)
+  const autoRunCode = usePrefs((s) => s.autoRunCode)
+  const setAutoRunCode = usePrefs((s) => s.setAutoRunCode)
+  const [localContext, setLocalContext] = useState<number | null>(null)
 
   const [input, setInput] = useState('')
   const [files, setFiles] = useState<AttachedFile[]>([])
@@ -77,7 +89,20 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
   const conversation = conversations.find((c) => c.id === activeId) ?? null
   const effectivePersona = conversation?.personaId ?? personaId
   const modelReady = !!ref
-  const voice = useVoice((text) => setInput((v) => (v ? `${v} ${text}` : text)), voiceLang)
+  const voice = useVoice((text) => {
+    if (voiceAutoSend) void submitTextRef.current(text)
+    else setInput((v) => (v ? `${v} ${text}` : text))
+  }, voiceLang)
+  const submitTextRef = useRef<(t: string) => Promise<void>>(async () => undefined)
+
+  // The on-device model's window comes from Settings; remote models report their own (when known).
+  useEffect(() => {
+    invoke<{ contextLength?: number }>('get_settings')
+      .then((st) => setLocalContext(st.contextLength && st.contextLength > 0 ? st.contextLength : null))
+      .catch(() => setLocalContext(null))
+  }, [ref?.model])
+  const remoteContext = useModelStore.getState().all.find((g) => g.providerId === ref?.providerId)?.models.find((m) => m.id === ref?.model)?.contextLength
+  const contextLimit = ref?.providerId === LOCAL_PROVIDER ? localContext : remoteContext ?? null
 
   // Scroll to the newest message unless the reader scrolled up.
   useEffect(() => {
@@ -97,6 +122,38 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
     ta.style.height = 'auto'
     ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`
   }, [input])
+
+  /** Optional follow-ups on the first code block of a finished reply (settings in the + menu). */
+  const afterReply = useCallback(
+    async (conversationId: string, text: string) => {
+      if (!autoOpenEditor && !autoRunCode) return
+      const block = parseMessageParts(text).find((p) => p.type === 'code' && p.closed && p.code.trim())
+      if (!block || block.type !== 'code') return
+      const note = (content: string) => api.messageAppendNote(conversationId, content)
+      if (autoOpenEditor) {
+        try {
+          await invoke('open_in_editor', { language: block.language, code: block.code })
+        } catch (err) {
+          await note(`Could not open VS Code: ${String(err)}`)
+        }
+      }
+      const language = runnableLanguage(block.language)
+      if (!autoRunCode || !language) return
+      try {
+        if (needsKeyboard(language, block.code)) {
+          await invoke('run_in_terminal', { language, code: block.code })
+          await note('This program asks for keyboard input, so it was opened in a separate terminal window.')
+        } else {
+          const output = await invoke<RunOutput>('run_code', { language, code: block.code })
+          await note(formatRunOutput(language, output))
+        }
+      } catch (err) {
+        await note(`Could not run the code: ${String(err)}`)
+      }
+      await useConvStore.getState().refreshPath()
+    },
+    [autoOpenEditor, autoRunCode],
+  )
 
   const doSend = useCallback(
     async (opts: { content?: string; parentId?: string | null; asRoot?: boolean; regenerateOf?: string; attachments?: AttachedFile[]; images?: typeof images }) => {
@@ -141,13 +198,17 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
       if (result.suggestedMemories.length) setSuggested((s) => [...s, ...result.suggestedMemories])
       if (references.length) setNotice(`Searched project files: ${references.join(', ')}`)
       if (readAloud && canSpeak()) speak(result.assistantMessage.content)
+      void afterReply(result.conversationId, result.assistantMessage.content)
     },
-    [ref, activeId, path, chat, effectivePersona, useMemory, useDocs, adopt, readAloud],
+    [ref, activeId, path, chat, effectivePersona, useMemory, useDocs, adopt, readAloud, afterReply],
   )
 
-  const submit = async () => {
-    const raw = input.trim()
+  const submit = () => submitText(input)
+
+  const submitText = async (text: string) => {
+    const raw = text.trim()
     if (!raw || chat.isGenerating || !modelReady) return
+    stopSpeaking()
     const expanded = expandSlash(raw) ?? raw
     const content = expanded
     const attachments = files
@@ -158,6 +219,7 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
     await doSend({ content, attachments, images: imgs })
   }
 
+  submitTextRef.current = submitText
   const slash = input.startsWith('/') && !input.includes(' ') ? suggestSlash(input) : []
 
   const attachFile = async () => {
@@ -347,6 +409,16 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
               ))}
             </div>
           )}
+          {contextLimit && (() => {
+            const usage = contextUsage([...path.map((m) => m.content), input], contextLimit)
+            if (usage.fraction < 0.5) return null
+            return (
+              <p className={cn('mb-1.5 text-xs', usage.level === 'ok' ? 'text-slate-500' : 'text-amber-600')} title="Rough estimate (about 4 characters per token).">
+                Chat size ≈ {usage.used} / {usage.limit} tokens
+                {usage.level !== 'ok' && ' — the oldest messages will be left out. Use “Summarise older messages” (top right) or start a new chat.'}
+              </p>
+            )
+          })()}
           {(files.length > 0 || images.length > 0) && (
             <div className="mb-2 flex flex-wrap gap-2">
               {files.map((f, i) => (
@@ -363,11 +435,29 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
                 <Plus className="h-5 w-5" />
               </button>
               {plusOpen && (
-                <div className="absolute bottom-full left-0 z-30 mb-2 w-64 animate-fade-in rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div className="absolute bottom-full left-0 z-30 mb-2 w-72 animate-fade-in rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                   <MenuItem icon={<FileText className="h-4 w-4" />} label="Attach a text or code file" onClick={() => void attachFile()} />
                   <MenuItem icon={<ImagePlus className="h-4 w-4" />} label="Attach an image" onClick={() => void attachImage()} />
                   <Toggle label="Use my memory" checked={useMemory} onChange={setUseMemory} icon={<Brain className="h-4 w-4" />} />
                   <Toggle label="Search my documents" checked={useDocs} onChange={setUseDocs} icon={<FileText className="h-4 w-4" />} />
+                  <p className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">After each reply</p>
+                  <Toggle label="Open code in VS Code" checked={autoOpenEditor} onChange={setAutoOpenEditor} icon={<Zap className="h-4 w-4" />} />
+                  <Toggle
+                    label="Run Python / JS code"
+                    checked={autoRunCode}
+                    onChange={(v) => {
+                      if (v && !window.confirm('AiMitra will run the Python or JavaScript code from each reply on your computer, with your own permissions (it is not sandboxed), and show the output in the chat. AI-written code can be wrong or harmful. Turn this on only if you accept that. Continue?')) return
+                      setAutoRunCode(v)
+                    }}
+                    icon={<Zap className="h-4 w-4" />}
+                  />
+                  {canSpeak() && <Toggle label="Read replies aloud" checked={readAloud} onChange={(v) => { setReadAloud(v); if (!v) stopSpeaking() }} icon={<Volume2 className="h-4 w-4" />} />}
+                  {voice.supported && <Toggle label="Send voice messages automatically" checked={voiceAutoSend} onChange={setVoiceAutoSend} icon={<Mic className="h-4 w-4" />} />}
+                  <label className="flex items-center gap-2 px-2.5 py-2 text-sm"><Mic className="h-4 w-4" /><span className="flex-1">Voice language</span>
+                    <select value={voiceLang} onChange={(e) => setVoiceLang(e.target.value)} className="max-w-[8rem] rounded border border-slate-200 bg-white px-1 py-0.5 text-xs dark:border-slate-700 dark:bg-slate-800" aria-label="Voice typing language">
+                      {VOICE_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+                    </select>
+                  </label>
                 </div>
               )}
             </div>

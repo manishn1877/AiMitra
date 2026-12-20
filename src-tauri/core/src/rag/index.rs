@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 
 use super::chunker::{self, ChunkOptions};
 use super::loaders::{self, LoadedDoc, Page};
+use super::settings;
 use super::{normalize_scope, now_ms};
 use crate::vector::to_blob;
 use crate::{Error, Result};
@@ -64,6 +65,121 @@ pub fn ingest_path(conn: &Connection, path: &Path, scope: &str, opts: &IngestOpt
     let doc = loaders::load(path)?;
     let canonical = std::fs::canonicalize(path).map(|p| p.to_string_lossy().into_owned()).ok();
     ingest_loaded(conn, &doc, canonical.as_deref(), scope, opts)
+}
+
+/// What indexing a folder did. Failures are listed, never silently dropped.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderReport {
+    pub indexed: Vec<DocumentRecord>,
+    /// (relative path, reason) for files that could not be indexed.
+    pub failed: Vec<(String, String)>,
+    /// Files skipped because of their type or location (not an error).
+    pub skipped: u32,
+    /// The walk stopped at the file limit; more files remain.
+    pub truncated: bool,
+}
+
+pub const MAX_FOLDER_FILES: usize = 500;
+const MAX_DEPTH: usize = 8;
+
+/// Indexes the supported files under `root`. Symbolic links are never followed, hidden and
+/// ignored folders are skipped, and at most [`MAX_FOLDER_FILES`] files are read per call.
+pub fn ingest_folder(conn: &Connection, root: &Path, scope: &str, cfg: &settings::RagSettings) -> Result<FolderReport> {
+    let root = std::fs::canonicalize(root).map_err(|e| Error::Invalid(format!("cannot open the folder: {e}")))?;
+    if !root.is_dir() {
+        return Err(Error::Invalid("not a folder".into()));
+    }
+    let opts = IngestOptions { chunk: cfg.chunk() };
+    let mut report = FolderReport::default();
+    let mut stack = vec![(root.clone(), 0usize)];
+    let mut seen = 0usize;
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            report.failed.push((rel(&root, &dir), "cannot read this folder".into()));
+            continue;
+        };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().to_string();
+            let path = e.path();
+            let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+            if meta.file_type().is_symlink() {
+                report.skipped += 1;
+            } else if meta.is_dir() {
+                if depth + 1 > MAX_DEPTH || cfg.is_ignored_dir(&name) {
+                    report.skipped += 1;
+                } else {
+                    stack.push((path, depth + 1));
+                }
+            } else if meta.is_file() {
+                if !loaders::is_indexable(&name) {
+                    report.skipped += 1;
+                    continue;
+                }
+                if seen >= MAX_FOLDER_FILES {
+                    report.truncated = true;
+                    return Ok(report);
+                }
+                seen += 1;
+                match loaders::load_with(&path, cfg.max_bytes()).and_then(|d| ingest_loaded(conn, &d, Some(&path.to_string_lossy()), scope, &opts)) {
+                    Ok(d) => report.indexed.push(d),
+                    Err(err) => report.failed.push((rel(&root, &path), err.to_string())),
+                }
+            }
+        }
+    }
+    Ok(report)
+}
+
+fn rel(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
+}
+
+/// Result of re-reading indexed files from disk.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReindexReport {
+    pub updated: u32,
+    pub unchanged: u32,
+    /// Documents whose source file no longer exists; they are kept so the user can decide.
+    pub missing: Vec<String>,
+    pub failed: Vec<(String, String)>,
+}
+
+/// Re-reads documents that came from a file. Unchanged files (same hash) are left alone; changed
+/// files replace the old copy. `only` limits it to one document.
+pub fn reindex(conn: &Connection, only: Option<&str>, cfg: &settings::RagSettings) -> Result<ReindexReport> {
+    let opts = IngestOptions { chunk: cfg.chunk() };
+    let mut report = ReindexReport::default();
+    for d in list_documents(conn, &[])? {
+        if only.is_some_and(|id| id != d.id) {
+            continue;
+        }
+        let Some(src) = d.source_path.clone() else { continue };
+        let path = Path::new(&src);
+        if !path.exists() {
+            report.missing.push(d.title.clone());
+            continue;
+        }
+        match loaders::load_with(path, cfg.max_bytes()) {
+            Ok(doc) if doc.sha256 == d.sha256 => report.unchanged += 1,
+            Ok(doc) => match ingest_loaded(conn, &doc, Some(&src), &d.scope, &opts) {
+                Ok(_) => report.updated += 1,
+                Err(e) => report.failed.push((d.title.clone(), e.to_string())),
+            },
+            Err(e) => report.failed.push((d.title.clone(), e.to_string())),
+        }
+    }
+    Ok(report)
+}
+
+/// Like [`ingest_path`] but with the user's retrieval settings (file-size limit and chunking).
+pub fn ingest_path_with(conn: &Connection, path: &Path, scope: &str, cfg: &settings::RagSettings) -> Result<DocumentRecord> {
+    let doc = loaders::load_with(path, cfg.max_bytes())?;
+    let canonical = std::fs::canonicalize(path).map(|p| p.to_string_lossy().into_owned()).ok();
+    ingest_loaded(conn, &doc, canonical.as_deref(), scope, &IngestOptions { chunk: cfg.chunk() })
 }
 
 /// Indexes pasted text (not tied to a file).
@@ -197,6 +313,73 @@ mod tests {
 
     fn count(conn: &Connection, table: &str) -> i64 {
         conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    }
+
+    fn write(root: &std::path::Path, rel: &str, body: &str) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, body).unwrap();
+    }
+
+    #[test]
+    fn folder_indexing_skips_ignored_hidden_binary_and_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        write(r, "README.md", "# Title\n\nProject overview text.");
+        write(r, "src/lib.rs", "pub fn answer() -> u32 { 42 }");
+        write(r, "node_modules/dep/index.js", "module.exports = 1");
+        write(r, ".git/config", "[core]");
+        write(r, "secrets/keys.txt", "do not index me");
+        write(r, "logo.png", "not really a png");
+        write(r, "notes.unknownext", "unknown extensions are skipped in folders");
+        write(r, "huge.txt", &"x".repeat(2 * 1024 * 1024));
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/hostname", r.join("link.txt")).unwrap();
+        let conn = test_conn();
+        let cfg = settings::RagSettings { max_file_mb: 1, ignored_dirs: vec!["secrets".into()], ..Default::default() }.normalized();
+        let rep = ingest_folder(&conn, r, "global", &cfg).unwrap();
+        let mut titles: Vec<_> = rep.indexed.iter().map(|d| d.title.as_str()).collect();
+        titles.sort();
+        assert_eq!(titles, ["README.md", "lib.rs"]);
+        assert_eq!(rep.failed.len(), 1, "{:?}", rep.failed);
+        assert_eq!(rep.failed[0].0, "huge.txt");
+        assert!(rep.failed[0].1.contains("too large"));
+        assert!(rep.skipped >= 5, "skipped {}", rep.skipped);
+        assert!(!rep.truncated);
+        assert_eq!(count(&conn, "documents"), 2);
+    }
+
+    #[test]
+    fn folder_indexing_refuses_files_and_missing_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "a.txt", "hello");
+        let conn = test_conn();
+        let cfg = settings::RagSettings::default();
+        assert!(ingest_folder(&conn, &dir.path().join("a.txt"), "global", &cfg).is_err());
+        assert!(ingest_folder(&conn, &dir.path().join("nope"), "global", &cfg).is_err());
+    }
+
+    #[test]
+    fn reindex_updates_changed_files_and_reports_missing_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        write(r, "a.md", "alpha version one");
+        write(r, "b.md", "bravo stays the same");
+        write(r, "c.md", "charlie will vanish");
+        let conn = test_conn();
+        let cfg = settings::RagSettings::default();
+        ingest_folder(&conn, r, "global", &cfg).unwrap();
+        write(r, "a.md", "alpha version two, now longer");
+        std::fs::remove_file(r.join("c.md")).unwrap();
+        let rep = reindex(&conn, None, &cfg).unwrap();
+        assert_eq!((rep.updated, rep.unchanged), (1, 1));
+        assert_eq!(rep.missing, ["c.md"]);
+        assert!(rep.failed.is_empty());
+        // the old text is gone, the new text is searchable, the missing file's document is kept
+        assert_eq!(count(&conn, "documents"), 3);
+        let hits: i64 = conn.query_row("SELECT count(*) FROM chunks WHERE text LIKE '%version two%'", [], |r| r.get(0)).unwrap();
+        let old: i64 = conn.query_row("SELECT count(*) FROM chunks WHERE text LIKE '%version one%'", [], |r| r.get(0)).unwrap();
+        assert_eq!((hits, old), (1, 0));
     }
 
     #[test]

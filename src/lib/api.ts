@@ -227,6 +227,29 @@ export interface IngestResult {
   error: string | null
 }
 
+export interface FolderReport {
+  indexed: DocumentRecord[]
+  failed: [string, string][]
+  skipped: number
+  truncated: boolean
+}
+
+export interface ReindexReport {
+  updated: number
+  unchanged: number
+  missing: string[]
+  failed: [string, string][]
+}
+
+export interface RagSettings {
+  chunkSize: number
+  chunkOverlap: number
+  topK: number
+  minScore: number
+  maxFileMb: number
+  ignoredDirs: string[]
+}
+
 export interface Hit {
   chunkId: number
   documentId: string
@@ -283,6 +306,13 @@ export interface ApprovalRequest {
   risk: 'low' | 'high'
 }
 
+export interface DiffLine {
+  kind: 'same' | 'add' | 'del' | 'skip'
+  text: string
+  oldNo: number | null
+  newNo: number | null
+}
+
 export type ApprovalDecision = 'allow_once' | 'allow_always' | 'deny' | 'timeout'
 
 const cmd = <T>(name: string, args?: Record<string, unknown>) => invoke<T>(name, args)
@@ -324,6 +354,7 @@ export const api = {
   convImportJson: (jsonText: string) => cmd<Conversation>('conv_import_json', { jsonText }),
   convImportLegacy: (conversations: unknown) => cmd<number>('conv_import_legacy', { conversations }),
   messageUpdate: (id: string, content: string) => cmd<void>('message_update', { id, content }),
+  messageAppendNote: (conversationId: string, content: string) => cmd<Message>('message_append_note', { conversationId, content }),
   messageDelete: (id: string) => cmd<void>('message_delete', { id }),
   folderList: () => cmd<Folder[]>('folder_list'),
   folderCreate: (name: string, parentId?: string | null) => cmd<Folder>('folder_create', { name, parentId }),
@@ -349,6 +380,10 @@ export const api = {
   memoryImport: (jsonText: string) => cmd<number>('memory_import', { jsonText }),
   // documents
   docIngest: (paths: string[], scope: string) => cmd<IngestResult[]>('doc_ingest', { paths, scope }),
+  docIngestFolder: (path: string, scope: string) => cmd<FolderReport>('doc_ingest_folder', { path, scope }),
+  docReindex: (id?: string) => cmd<ReindexReport>('doc_reindex', { id }),
+  ragSettingsGet: () => cmd<RagSettings>('rag_settings_get'),
+  ragSettingsSet: (settings: RagSettings) => cmd<RagSettings>('rag_settings_set', { settings }),
   docIngestText: (title: string, text: string, scope: string) => cmd<DocumentRecord>('doc_ingest_text', { title, text, scope }),
   docList: (scopes?: string[]) => cmd<DocumentRecord[]>('doc_list', { scopes }),
   docDelete: (id: string) => cmd<void>('doc_delete', { id }),
@@ -368,9 +403,16 @@ export const api = {
   mcpLog: () => cmd<ToolLogEntry[]>('mcp_log'),
   mcpCall: (qualifiedName: string, args: unknown) => cmd<{ text: string; isError: boolean; denied: boolean }>('mcp_call', { qualifiedName, args }),
   toolApprovalRespond: (id: string, decision: ApprovalDecision) => cmd<boolean>('tool_approval_respond', { id, decision }),
-  agentRequestApproval: (tool: string, description: string, args: unknown, highRisk: boolean) =>
-    cmd<ApprovalDecision>('agent_request_approval', { tool, description, args, highRisk }),
-  agentWebFetch: (url: string) => cmd<{ url: string; status: number; truncated: boolean; text: string }>('agent_web_fetch', { url }),
+  /** Asks the user. On "allow" the backend returns a single-use ticket bound to this tool, these arguments and this run. */
+  agentRequestApproval: (tool: string, description: string, args: unknown, highRisk: boolean, runId?: string) =>
+    cmd<{ decision: ApprovalDecision; ticket: string | null }>('agent_request_approval', { tool, description, args, highRisk, runId }),
+  agentWebFetch: (url: string, ticket: string, runId?: string) =>
+    cmd<{ url: string; status: number; truncated: boolean; text: string }>('agent_web_fetch', { url, ticket, runId }),
+  agentProposeWrite: (dir: string, rel: string, content: string, runId?: string) =>
+    cmd<{ proposal: string; path: string; bytes: number; diff: DiffLine[] }>('agent_propose_write', { dir, rel, content, runId }),
+  agentApplyWrite: (proposal: string, runId?: string) => cmd<{ path: string; bytes: number; verified: boolean }>('agent_apply_write', { proposal, runId }),
+  agentRejectWrite: (proposal: string, path?: string) => cmd<boolean>('agent_reject_write', { proposal, path }),
+  agentEndRun: (runId: string) => cmd<number>('agent_end_run', { runId }),
   agentDataProfile: (text: string, kind: 'csv' | 'json') => cmd<string>('agent_data_profile', { text, kind }),
   agentMemoryPropose: (content: string, scope?: string) => cmd<Memory>('agent_memory_propose', { content, scope }),
 }

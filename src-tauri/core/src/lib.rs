@@ -18,6 +18,7 @@ pub mod providers;
 pub mod rag;
 pub mod secrets;
 pub mod store;
+pub mod tickets;
 pub mod vector;
 
 pub use error::{Error, Result};

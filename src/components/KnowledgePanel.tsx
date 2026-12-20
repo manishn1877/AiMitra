@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
-import { FileText, Loader2, Search, Sparkles, Trash2, Upload } from 'lucide-react'
-import { api, type DocumentRecord, type Hit } from '../lib/api'
+import { FileText, FolderOpen, Loader2, RefreshCw, Search, Settings2, Sparkles, Trash2, Upload } from 'lucide-react'
+import { api, type DocumentRecord, type Hit, type RagSettings } from '../lib/api'
 import { useModelStore } from '../lib/modelStore'
 import { parseRef } from '../lib/modelRef'
 import { MessageContent } from './MessageContent'
-import { Card, Empty, ErrorLine, inputCls, Page, msg } from './ui'
+import { Card, Empty, ErrorLine, Field, inputCls, Page, msg } from './ui'
 
-const EXTS = ['pdf', 'docx', 'txt', 'md', 'csv', 'json', 'rs', 'py', 'js', 'ts', 'tsx', 'jsx', 'java', 'go', 'c', 'cpp', 'cs', 'html', 'css', 'yaml', 'yml', 'toml', 'sh']
+const EXTS = ['pdf', 'docx', 'pptx', 'xlsx', 'html', 'htm', 'txt', 'md', 'csv', 'json', 'rs', 'py', 'js', 'ts', 'tsx', 'jsx', 'java', 'go', 'c', 'cpp', 'cs', 'html', 'css', 'yaml', 'yml', 'toml', 'sh']
 const fmtBytes = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
 export function KnowledgePanel() {
@@ -20,6 +20,8 @@ export function KnowledgePanel() {
   const [hits, setHits] = useState<Hit[] | null>(null)
   const [summary, setSummary] = useState<{ id: string; text: string } | null>(null)
   const [summarizing, setSummarizing] = useState<string | null>(null)
+  const [cfg, setCfg] = useState<RagSettings | null>(null)
+  const [showCfg, setShowCfg] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -55,6 +57,56 @@ export function KnowledgePanel() {
     }
   }
 
+  const addFolder = async () => {
+    setError('')
+    setInfo('')
+    const picked = await openFileDialog({ directory: true, multiple: false })
+    if (typeof picked !== 'string') return
+    setBusy(true)
+    try {
+      const r = await api.docIngestFolder(picked, 'global')
+      const parts = [`Indexed ${r.indexed.length} file${r.indexed.length === 1 ? '' : 's'}`, `${r.skipped} skipped (hidden, ignored, unsupported or links)`]
+      if (r.truncated) parts.push('stopped at 500 files; add subfolders separately')
+      setInfo(parts.join(' · ') + '.')
+      if (r.failed.length) setError(r.failed.slice(0, 8).map(([p, why]) => `${p}: ${why}`).join('\n') + (r.failed.length > 8 ? `\n…and ${r.failed.length - 8} more` : ''))
+      if (r.indexed.length) api.embeddingsSync().catch(() => undefined)
+      await load()
+    } catch (e) {
+      setError(msg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const rescan = async () => {
+    setError('')
+    setInfo('')
+    setBusy(true)
+    try {
+      const r = await api.docReindex()
+      setInfo(`Re-scanned: ${r.updated} updated, ${r.unchanged} unchanged${r.missing.length ? `, ${r.missing.length} missing on disk (kept)` : ''}.`)
+      if (r.failed.length) setError(r.failed.map(([t, why]) => `${t}: ${why}`).join('\n'))
+      if (r.updated) api.embeddingsSync().catch(() => undefined)
+      await load()
+    } catch (e) {
+      setError(msg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    api.ragSettingsGet().then(setCfg).catch(() => undefined)
+  }, [])
+
+  const saveCfg = async (next: RagSettings) => {
+    try {
+      setCfg(await api.ragSettingsSet(next))
+    } catch (e) {
+      setError(msg(e))
+    }
+  }
+
   const search = async () => {
     if (!q.trim()) return setHits(null)
     try {
@@ -82,7 +134,12 @@ export function KnowledgePanel() {
     <Page
       title="Knowledge"
       subtitle="Add documents once, then just ask questions in any chat. Answers cite the passages they used. Files are indexed on this computer."
-      actions={<button type="button" className="btn-primary flex items-center gap-2 px-4 py-2 text-sm" disabled={busy} onClick={() => void add()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Add files</button>}
+      actions={
+        <div className="flex gap-2">
+          <button type="button" className="btn-secondary flex items-center gap-2 px-3 py-2 text-sm" disabled={busy} onClick={() => void addFolder()}><FolderOpen className="h-4 w-4" /> Add folder</button>
+          <button type="button" className="btn-primary flex items-center gap-2 px-4 py-2 text-sm" disabled={busy} onClick={() => void add()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Add files</button>
+        </div>
+      }
     >
       <ErrorLine>{error}</ErrorLine>
       {info && <p className="text-sm text-green-600">{info}</p>}
@@ -103,7 +160,25 @@ export function KnowledgePanel() {
           </ul>
         )}
       </Card>
-      {docs.length === 0 ? <Empty>No documents yet. PDF, Word, text, Markdown, CSV, JSON and source code files are supported.</Empty> : (
+      <div className="flex items-center gap-2">
+        <button type="button" className="btn-ghost flex items-center gap-1.5 px-2 py-1 text-xs" onClick={() => setShowCfg((v) => !v)} aria-expanded={showCfg}><Settings2 className="h-3.5 w-3.5" /> Retrieval settings</button>
+        {docs.some((d) => d.sourcePath) && <button type="button" className="btn-ghost flex items-center gap-1.5 px-2 py-1 text-xs" disabled={busy} onClick={() => void rescan()} title="Re-read indexed files from disk and update the ones that changed"><RefreshCw className="h-3.5 w-3.5" /> Re-scan files</button>}
+      </div>
+      {showCfg && cfg && (
+        <Card className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Field label="Passage size" hint="characters, 200-4000"><input className={inputCls} type="number" value={cfg.chunkSize} onChange={(e) => setCfg({ ...cfg, chunkSize: +e.target.value })} /></Field>
+            <Field label="Overlap" hint="characters"><input className={inputCls} type="number" value={cfg.chunkOverlap} onChange={(e) => setCfg({ ...cfg, chunkOverlap: +e.target.value })} /></Field>
+            <Field label="Passages per question" hint="1-20"><input className={inputCls} type="number" value={cfg.topK} onChange={(e) => setCfg({ ...cfg, topK: +e.target.value })} /></Field>
+            <Field label="Max file size (MB)"><input className={inputCls} type="number" value={cfg.maxFileMb} onChange={(e) => setCfg({ ...cfg, maxFileMb: +e.target.value })} /></Field>
+          </div>
+          <Field label="Similarity threshold" hint="Only used with an embedding model. 0 = accept all, higher = stricter."><input className={inputCls} type="number" step="0.05" min="0" max="0.95" value={cfg.minScore} onChange={(e) => setCfg({ ...cfg, minScore: +e.target.value })} /></Field>
+          <Field label="Folders to skip" hint="Comma-separated names, in addition to hidden folders, node_modules, target, dist, build, venv…"><input className={inputCls} value={cfg.ignoredDirs.join(', ')} onChange={(e) => setCfg({ ...cfg, ignoredDirs: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></Field>
+          <p className="text-xs text-slate-500">Passage settings apply to files added or re-scanned from now on. Re-add a file to re-index it with new sizes.</p>
+          <div className="flex justify-end"><button type="button" className="btn-primary px-4 py-1.5 text-sm" onClick={() => void saveCfg(cfg)}>Save</button></div>
+        </Card>
+      )}
+      {docs.length === 0 ? <Empty>No documents yet. PDF, Word, PowerPoint, Excel, HTML, text, Markdown, CSV, JSON and source code are supported.</Empty> : (
         <ul className="space-y-2">
           {docs.map((d) => (
             <li key={d.id} className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">

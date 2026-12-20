@@ -18,7 +18,7 @@ use aimitra_core::providers::{
 use aimitra_core::rag::{self, memory, retrieve};
 use aimitra_core::secrets::{self, SecretStore};
 use aimitra_core::store::{Message, Store};
-use aimitra_core::{netguard, prompt};
+use aimitra_core::prompt;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -43,6 +43,9 @@ pub struct Hub {
     pub http: reqwest::Client,
     streams: Mutex<HashMap<String, CancellationToken>>,
     approvals: Mutex<HashMap<String, oneshot::Sender<ApprovalDecision>>>,
+    /// Approvals for built-in agent tools; see `agent_gate`.
+    pub(crate) tickets: aimitra_core::tickets::Tickets<()>,
+    pub(crate) write_tickets: aimitra_core::tickets::Tickets<crate::agent_gate::WriteProposal>,
     next_id: AtomicU64,
 }
 
@@ -64,8 +67,21 @@ impl Hub {
             http: providers::client(),
             streams: Mutex::new(HashMap::new()),
             approvals: Mutex::new(HashMap::new()),
+            tickets: aimitra_core::tickets::Tickets::new(),
+            write_tickets: aimitra_core::tickets::Tickets::new(),
             next_id: AtomicU64::new(1),
         })
+    }
+
+    /// Saved retrieval settings (defaults when none or unreadable).
+    pub fn rag_settings(&self) -> rag::settings::RagSettings {
+        self.store
+            .get_setting("rag")
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_value::<rag::settings::RagSettings>(v).ok())
+            .unwrap_or_default()
+            .normalized()
     }
 
     fn new_token(&self, request_id: &str) -> CancellationToken {
@@ -410,14 +426,15 @@ pub async fn chat_send(
     let mut sources = Vec::new();
     let doc_context = if wants_docs {
         let mut map = hub.store.get_citations(&conv.id).map_err(s)?;
+        let rag_cfg = hub.rag_settings();
         let q = retrieve::SearchQuery {
             text: query_text.clone(),
             embedding: emb.as_ref().map(|e| e.0.clone()),
             embedding_model: emb.as_ref().map(|e| e.1.clone()),
             scopes: args.doc_scopes.clone(),
             document_ids: args.document_ids.clone(),
-            top_k: 6,
-            min_score: 0.25,
+            top_k: rag_cfg.top_k,
+            min_score: rag_cfg.min_score,
             ..Default::default()
         };
         let hits = hub.store.with_conn(|c| retrieve::search(c, &q)).map_err(s)?;
@@ -649,11 +666,12 @@ pub struct IngestResult {
 #[tauri::command]
 pub async fn doc_ingest(hub: State<'_, Arc<Hub>>, paths: Vec<String>, scope: String) -> Result<Vec<IngestResult>, String> {
     let hub = hub.inner().clone();
+    let cfg = hub.rag_settings();
     tokio::task::spawn_blocking(move || {
         paths
             .into_iter()
             .map(|p| {
-                let r = hub.store.with_conn(|c| rag::index::ingest_path(c, Path::new(&p), &scope, &Default::default()));
+                let r = hub.store.with_conn(|c| rag::index::ingest_path_with(c, Path::new(&p), &scope, &cfg));
                 match r {
                     Ok(d) => IngestResult { path: p, document: Some(d), error: None },
                     Err(e) => IngestResult { path: p, document: None, error: Some(e.to_string()) },
@@ -665,9 +683,41 @@ pub async fn doc_ingest(hub: State<'_, Arc<Hub>>, paths: Vec<String>, scope: Str
     .map_err(s)
 }
 
+/// Indexes the supported files in a folder (skipping hidden, ignored and oversized ones).
+#[tauri::command]
+pub async fn doc_ingest_folder(hub: State<'_, Arc<Hub>>, path: String, scope: String) -> Result<rag::index::FolderReport, String> {
+    let hub = hub.inner().clone();
+    let cfg = hub.rag_settings();
+    tokio::task::spawn_blocking(move || hub.store.with_conn(|c| rag::index::ingest_folder(c, Path::new(&path), &scope, &cfg)).map_err(s))
+        .await
+        .map_err(s)?
+}
+
+/// Re-reads indexed files from disk: changed files are re-indexed, missing ones are reported.
+#[tauri::command]
+pub async fn doc_reindex(hub: State<'_, Arc<Hub>>, id: Option<String>) -> Result<rag::index::ReindexReport, String> {
+    let hub = hub.inner().clone();
+    let cfg = hub.rag_settings();
+    tokio::task::spawn_blocking(move || hub.store.with_conn(|c| rag::index::reindex(c, id.as_deref(), &cfg)).map_err(s))
+        .await
+        .map_err(s)?
+}
+
+#[tauri::command]
+pub fn rag_settings_get(hub: State<'_, Arc<Hub>>) -> rag::settings::RagSettings {
+    hub.rag_settings()
+}
+
+#[tauri::command]
+pub fn rag_settings_set(hub: State<'_, Arc<Hub>>, settings: rag::settings::RagSettings) -> Result<rag::settings::RagSettings, String> {
+    let n = settings.normalized();
+    hub.store.set_setting("rag", &json!(n)).map_err(s)?;
+    Ok(n)
+}
+
 #[tauri::command]
 pub fn doc_ingest_text(hub: State<'_, Arc<Hub>>, title: String, text: String, scope: String) -> Result<rag::index::DocumentRecord, String> {
-    hub.store.with_conn(|c| rag::index::ingest_text(c, &title, &text, &scope, &Default::default())).map_err(s)
+    hub.store.with_conn(|c| rag::index::ingest_text(c, &title, &text, &scope, &rag::index::IngestOptions { chunk: hub.rag_settings().chunk() })).map_err(s)
 }
 
 #[tauri::command]
@@ -700,6 +750,7 @@ pub async fn doc_search(hub: State<'_, Arc<Hub>>, state: State<'_, Arc<AppState>
         scopes: args.scopes,
         document_ids: args.document_ids,
         top_k: args.top_k.unwrap_or(8),
+        min_score: hub.rag_settings().min_score,
         ..Default::default()
     };
     hub.store.with_conn(|c| retrieve::search(c, &q)).map_err(s)
@@ -795,21 +846,6 @@ pub async fn ask_user(app: &AppHandle, hub: &Arc<Hub>, req: ApprovalRequest) -> 
     UiApprover { app: app.clone(), hub: hub.clone() }.approve(&req).await
 }
 
-/// Approval card for built-in agent tools (web access, saving memories, ...). Returns the decision;
-/// anything but an explicit allow must be treated as "do not run".
-#[tauri::command]
-pub async fn agent_request_approval(app: AppHandle, hub: State<'_, Arc<Hub>>, tool: String, description: String, args: Value, high_risk: bool) -> Result<ApprovalDecision, String> {
-    let req = ApprovalRequest {
-        server: "built-in".into(),
-        qualified_name: tool.clone(),
-        tool,
-        description,
-        args: aimitra_core::mcp::scrub_secrets(&args),
-        risk: if high_risk { aimitra_core::mcp::Risk::High } else { aimitra_core::mcp::Risk::Low },
-    };
-    Ok(ask_user(&app, hub.inner(), req).await)
-}
-
 #[tauri::command]
 pub fn tool_approval_respond(hub: State<'_, Arc<Hub>>, id: String, decision: ApprovalDecision) -> bool {
     match hub.approvals.lock().remove(&id) {
@@ -885,16 +921,6 @@ pub async fn mcp_call(app: AppHandle, hub: State<'_, Arc<Hub>>, qualified_name: 
 }
 
 // ------------------------------------------------------------- agent tools
-
-/// Fetches a public web page as text (SSRF-safe). The agent asks for approval before calling this.
-#[tauri::command]
-pub async fn agent_web_fetch(url: String) -> Result<Value, String> {
-    let page = netguard::safe_fetch(&url, netguard::FetchPolicy::default(), 300_000, Duration::from_secs(20)).await.map_err(s)?;
-    Ok(json!({
-        "url": page.url, "status": page.status, "truncated": page.truncated,
-        "text": page.text.chars().take(24_000).collect::<String>()
-    }))
-}
 
 /// Column statistics for CSV / TSV / JSON text the agent already read.
 #[tauri::command]
