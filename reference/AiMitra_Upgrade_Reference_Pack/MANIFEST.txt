@@ -1,0 +1,9 @@
+AiMitra Upgrade Reference Pack
+
+Contents:
+- UPGRADE_ANALYSIS.md: findings from the two uploaded archives and AiMitra repository, plus prioritized upgrade plan.
+- CLAUDE_CODE_PROMPT.md: tailored implementation prompt for Claude Code.
+- jan-reference/: selected Jan Apache-2.0 source files for RAG, SQLite vector storage, permissions, consent, memory and skills. Upstream license retained.
+- lobehub-analysis/: reserved for LobeHub architecture notes; see UPGRADE_ANALYSIS.md. No LobeHub source code is redistributed because its Community License restricts derivative works.
+
+This pack contains no node_modules, build outputs, model weights, binaries or original full repository archives.

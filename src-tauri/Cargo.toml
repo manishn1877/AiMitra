@@ -1,11 +1,14 @@
 [package]
 name = "aimitra"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "A private, CPU-only AI coding assistant that runs on your own computer"
 license = "MIT"
 repository = "https://github.com/manishn1877/AiMitra"
 authors = ["AiMitra Team"]
+
+[workspace]
+members = ["core"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -37,8 +40,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1.6", features = ["v4", "serde"] }
 parking_lot = "0.13"
+tokio-util = "0.7"
 
 which = "8"
+aimitra-core = { path = "core" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(local_check)'] }
