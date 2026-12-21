@@ -135,9 +135,20 @@ impl Store {
         let c = self.conn.lock();
         let id = new_id();
         let now = now_ms();
-        let sort: i64 = c.query_row("SELECT COALESCE(max(sort),0)+1 FROM folders", [], |r| r.get(0))?;
-        c.execute("INSERT INTO folders(id,name,parent_id,sort,created_at) VALUES(?1,?2,?3,?4,?5)", params![id, name, parent_id, sort, now])?;
-        Ok(Folder { id, name: name.into(), parent_id: parent_id.map(String::from), sort, created_at: now })
+        let sort: i64 = c.query_row("SELECT COALESCE(max(sort),0)+1 FROM folders", [], |r| {
+            r.get(0)
+        })?;
+        c.execute(
+            "INSERT INTO folders(id,name,parent_id,sort,created_at) VALUES(?1,?2,?3,?4,?5)",
+            params![id, name, parent_id, sort, now],
+        )?;
+        Ok(Folder {
+            id,
+            name: name.into(),
+            parent_id: parent_id.map(String::from),
+            sort,
+            created_at: now,
+        })
     }
 
     pub fn rename_folder(&self, id: &str, name: &str) -> Result<()> {
@@ -145,7 +156,12 @@ impl Store {
         if name.is_empty() {
             return Err(Error::Invalid("folder name is empty".into()));
         }
-        if self.conn.lock().execute("UPDATE folders SET name=?2 WHERE id=?1", params![id, name])? == 0 {
+        if self
+            .conn
+            .lock()
+            .execute("UPDATE folders SET name=?2 WHERE id=?1", params![id, name])?
+            == 0
+        {
             return Err(Error::NotFound(format!("folder {id}")));
         }
         Ok(())
@@ -153,7 +169,12 @@ impl Store {
 
     /// Deleting a folder keeps its chats (they move to the top level).
     pub fn delete_folder(&self, id: &str) -> Result<()> {
-        if self.conn.lock().execute("DELETE FROM folders WHERE id=?1", [id])? == 0 {
+        if self
+            .conn
+            .lock()
+            .execute("DELETE FROM folders WHERE id=?1", [id])?
+            == 0
+        {
             return Err(Error::NotFound(format!("folder {id}")));
         }
         Ok(())
@@ -161,16 +182,35 @@ impl Store {
 
     pub fn list_folders(&self) -> Result<Vec<Folder>> {
         let c = self.conn.lock();
-        let mut s = c.prepare("SELECT id,name,parent_id,sort,created_at FROM folders ORDER BY sort, name")?;
-        let rows = s.query_map([], |r| Ok(Folder { id: r.get(0)?, name: r.get(1)?, parent_id: r.get(2)?, sort: r.get(3)?, created_at: r.get(4)? }))?;
+        let mut s =
+            c.prepare("SELECT id,name,parent_id,sort,created_at FROM folders ORDER BY sort, name")?;
+        let rows = s.query_map([], |r| {
+            Ok(Folder {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                parent_id: r.get(2)?,
+                sort: r.get(3)?,
+                created_at: r.get(4)?,
+            })
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     // ------------------------------------------------------- conversations
-    pub fn create_conversation(&self, title: &str, folder_id: Option<&str>, project_id: Option<&str>, persona_id: Option<&str>) -> Result<Conversation> {
+    pub fn create_conversation(
+        &self,
+        title: &str,
+        folder_id: Option<&str>,
+        project_id: Option<&str>,
+        persona_id: Option<&str>,
+    ) -> Result<Conversation> {
         let id = new_id();
         let now = now_ms();
-        let title = if title.trim().is_empty() { "New chat".to_string() } else { title.trim().chars().take(80).collect() };
+        let title = if title.trim().is_empty() {
+            "New chat".to_string()
+        } else {
+            title.trim().chars().take(80).collect()
+        };
         self.conn.lock().execute(
             "INSERT INTO conversations(id,title,folder_id,project_id,persona_id,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
             params![id, title, folder_id, project_id, persona_id, now],
@@ -181,7 +221,11 @@ impl Store {
     pub fn get_conversation(&self, id: &str) -> Result<Conversation> {
         self.conn
             .lock()
-            .query_row(&format!("SELECT {CONV_COLS} FROM conversations WHERE id=?1"), [id], conv_from_row)
+            .query_row(
+                &format!("SELECT {CONV_COLS} FROM conversations WHERE id=?1"),
+                [id],
+                conv_from_row,
+            )
             .optional()?
             .ok_or_else(|| Error::NotFound(format!("conversation {id}")))
     }
@@ -208,7 +252,13 @@ impl Store {
     }
 
     pub fn rename_conversation(&self, id: &str, title: &str) -> Result<()> {
-        let t: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
+        let t: String = title
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(80)
+            .collect();
         if t.is_empty() {
             return Err(Error::Invalid("title is empty".into()));
         }
@@ -216,37 +266,71 @@ impl Store {
     }
 
     fn touch_set(&self, id: &str, col: &str, v: &str) -> Result<()> {
-        let n = self.conn.lock().execute(&format!("UPDATE conversations SET {col}=?2 WHERE id=?1"), params![id, v])?;
+        let n = self.conn.lock().execute(
+            &format!("UPDATE conversations SET {col}=?2 WHERE id=?1"),
+            params![id, v],
+        )?;
         if n == 0 {
             return Err(Error::NotFound(format!("conversation {id}")));
         }
         Ok(())
     }
 
-    pub fn set_conversation_flag(&self, id: &str, pinned: Option<bool>, archived: Option<bool>) -> Result<()> {
+    pub fn set_conversation_flag(
+        &self,
+        id: &str,
+        pinned: Option<bool>,
+        archived: Option<bool>,
+    ) -> Result<()> {
         let c = self.conn.lock();
         if let Some(p) = pinned {
-            c.execute("UPDATE conversations SET pinned=?2 WHERE id=?1", params![id, p as i64])?;
+            c.execute(
+                "UPDATE conversations SET pinned=?2 WHERE id=?1",
+                params![id, p as i64],
+            )?;
         }
         if let Some(a) = archived {
-            c.execute("UPDATE conversations SET archived=?2 WHERE id=?1", params![id, a as i64])?;
+            c.execute(
+                "UPDATE conversations SET archived=?2 WHERE id=?1",
+                params![id, a as i64],
+            )?;
         }
         Ok(())
     }
 
     /// `None` clears the value.
-    pub fn set_conversation_links(&self, id: &str, folder_id: Option<Option<&str>>, persona_id: Option<Option<&str>>, model_ref: Option<Option<&str>>, project_id: Option<Option<&str>>) -> Result<()> {
+    pub fn set_conversation_links(
+        &self,
+        id: &str,
+        folder_id: Option<Option<&str>>,
+        persona_id: Option<Option<&str>>,
+        model_ref: Option<Option<&str>>,
+        project_id: Option<Option<&str>>,
+    ) -> Result<()> {
         let c = self.conn.lock();
-        for (col, v) in [("folder_id", folder_id), ("persona_id", persona_id), ("model_ref", model_ref), ("project_id", project_id)] {
+        for (col, v) in [
+            ("folder_id", folder_id),
+            ("persona_id", persona_id),
+            ("model_ref", model_ref),
+            ("project_id", project_id),
+        ] {
             if let Some(v) = v {
-                c.execute(&format!("UPDATE conversations SET {col}=?2 WHERE id=?1"), params![id, v])?;
+                c.execute(
+                    &format!("UPDATE conversations SET {col}=?2 WHERE id=?1"),
+                    params![id, v],
+                )?;
             }
         }
         Ok(())
     }
 
     pub fn delete_conversation(&self, id: &str) -> Result<()> {
-        if self.conn.lock().execute("DELETE FROM conversations WHERE id=?1", [id])? == 0 {
+        if self
+            .conn
+            .lock()
+            .execute("DELETE FROM conversations WHERE id=?1", [id])?
+            == 0
+        {
             return Err(Error::NotFound(format!("conversation {id}")));
         }
         Ok(())
@@ -259,14 +343,26 @@ impl Store {
     // -------------------------------------------------------- message tree
     /// Adds a message under `parent_id` (None = a new root) and makes it the current leaf.
     /// Regenerating a reply = adding another assistant message under the same user message.
-    pub fn add_message(&self, conversation_id: &str, parent_id: Option<&str>, role: &str, content: &str, model: Option<&str>, meta: Value) -> Result<Message> {
+    pub fn add_message(
+        &self,
+        conversation_id: &str,
+        parent_id: Option<&str>,
+        role: &str,
+        content: &str,
+        model: Option<&str>,
+        meta: Value,
+    ) -> Result<Message> {
         if !matches!(role, "user" | "assistant" | "system" | "tool") {
             return Err(Error::Invalid(format!("unknown role '{role}'")));
         }
         let c = self.conn.lock();
         if let Some(p) = parent_id {
             let ok: Option<String> = c
-                .query_row("SELECT id FROM messages WHERE id=?1 AND conversation_id=?2", params![p, conversation_id], |r| r.get(0))
+                .query_row(
+                    "SELECT id FROM messages WHERE id=?1 AND conversation_id=?2",
+                    params![p, conversation_id],
+                    |r| r.get(0),
+                )
                 .optional()?;
             if ok.is_none() {
                 return Err(Error::NotFound(format!("parent message {p}")));
@@ -292,13 +388,26 @@ impl Store {
                 params![conversation_id, make_title(content)],
             )?;
         }
-        Ok(Message { id, conversation_id: conversation_id.into(), parent_id: parent_id.map(String::from), role: role.into(), content: content.into(), model: model.map(String::from), created_at: now, meta })
+        Ok(Message {
+            id,
+            conversation_id: conversation_id.into(),
+            parent_id: parent_id.map(String::from),
+            role: role.into(),
+            content: content.into(),
+            model: model.map(String::from),
+            created_at: now,
+            meta,
+        })
     }
 
     pub fn get_message(&self, id: &str) -> Result<Message> {
         self.conn
             .lock()
-            .query_row(&format!("SELECT {MSG_COLS} FROM messages WHERE id=?1"), [id], msg_from_row)
+            .query_row(
+                &format!("SELECT {MSG_COLS} FROM messages WHERE id=?1"),
+                [id],
+                msg_from_row,
+            )
             .optional()?
             .ok_or_else(|| Error::NotFound(format!("message {id}")))
     }
@@ -306,12 +415,18 @@ impl Store {
     /// In-place update (streaming finish, "save without resend"). Does not create a branch.
     pub fn update_message(&self, id: &str, content: &str, meta: Option<Value>) -> Result<()> {
         let c = self.conn.lock();
-        let n = c.execute("UPDATE messages SET content=?2 WHERE id=?1", params![id, content])?;
+        let n = c.execute(
+            "UPDATE messages SET content=?2 WHERE id=?1",
+            params![id, content],
+        )?;
         if n == 0 {
             return Err(Error::NotFound(format!("message {id}")));
         }
         if let Some(m) = meta {
-            c.execute("UPDATE messages SET meta=?2 WHERE id=?1", params![id, m.to_string()])?;
+            c.execute(
+                "UPDATE messages SET meta=?2 WHERE id=?1",
+                params![id, m.to_string()],
+            )?;
         }
         Ok(())
     }
@@ -320,10 +435,21 @@ impl Store {
     /// the old branch is kept and can be switched back to.
     pub fn edit_message_as_branch(&self, id: &str, content: &str) -> Result<Message> {
         let old = self.get_message(id)?;
-        self.add_message(&old.conversation_id, old.parent_id.as_deref(), &old.role, content, old.model.as_deref(), old.meta.clone())
+        self.add_message(
+            &old.conversation_id,
+            old.parent_id.as_deref(),
+            &old.role,
+            content,
+            old.model.as_deref(),
+            old.meta.clone(),
+        )
     }
 
-    fn children_of(c: &rusqlite::Connection, conv: &str, parent: Option<&str>) -> Result<Vec<String>> {
+    fn children_of(
+        c: &rusqlite::Connection,
+        conv: &str,
+        parent: Option<&str>,
+    ) -> Result<Vec<String>> {
         let sql = match parent {
             Some(_) => "SELECT id FROM messages WHERE conversation_id=?1 AND parent_id=?2 ORDER BY created_at, rowid",
             None => "SELECT id FROM messages WHERE conversation_id=?1 AND parent_id IS NULL AND ?2 IS NULL ORDER BY created_at, rowid",
@@ -345,7 +471,13 @@ impl Store {
             if !seen.insert(id.clone()) {
                 break;
             }
-            let m = c.query_row(&format!("SELECT {MSG_COLS} FROM messages WHERE id=?1"), [&id], msg_from_row).optional()?;
+            let m = c
+                .query_row(
+                    &format!("SELECT {MSG_COLS} FROM messages WHERE id=?1"),
+                    [&id],
+                    msg_from_row,
+                )
+                .optional()?;
             let Some(m) = m else { break };
             cur = m.parent_id.clone();
             chain.push(m);
@@ -355,7 +487,11 @@ impl Store {
         for m in chain {
             let sibling_ids = Self::children_of(&c, conversation_id, m.parent_id.as_deref())?;
             let sibling_index = sibling_ids.iter().position(|s| *s == m.id).unwrap_or(0);
-            out.push(PathItem { message: m, sibling_ids, sibling_index });
+            out.push(PathItem {
+                message: m,
+                sibling_ids,
+                sibling_index,
+            });
         }
         Ok(out)
     }
@@ -371,7 +507,11 @@ impl Store {
                 break;
             }
             let m = c
-                .query_row(&format!("SELECT {MSG_COLS} FROM messages WHERE id=?1"), [&id], msg_from_row)
+                .query_row(
+                    &format!("SELECT {MSG_COLS} FROM messages WHERE id=?1"),
+                    [&id],
+                    msg_from_row,
+                )
                 .optional()?
                 .ok_or_else(|| Error::NotFound(format!("message {id}")))?;
             cur = m.parent_id.clone();
@@ -395,7 +535,10 @@ impl Store {
                 None => break,
             }
         }
-        c.execute("UPDATE conversations SET current_message_id=?2 WHERE id=?1", params![m.conversation_id, cur])?;
+        c.execute(
+            "UPDATE conversations SET current_message_id=?2 WHERE id=?1",
+            params![m.conversation_id, cur],
+        )?;
         Ok(())
     }
 
@@ -416,15 +559,26 @@ impl Store {
         for x in &all {
             c.execute("DELETE FROM messages WHERE id=?1", [x])?;
         }
-        let cur: Option<String> = c.query_row("SELECT current_message_id FROM conversations WHERE id=?1", [&m.conversation_id], |r| r.get(0))?;
+        let cur: Option<String> = c.query_row(
+            "SELECT current_message_id FROM conversations WHERE id=?1",
+            [&m.conversation_id],
+            |r| r.get(0),
+        )?;
         if cur.is_some_and(|cur| all.contains(&cur)) {
-            c.execute("UPDATE conversations SET current_message_id=?2 WHERE id=?1", params![m.conversation_id, m.parent_id])?;
+            c.execute(
+                "UPDATE conversations SET current_message_id=?2 WHERE id=?1",
+                params![m.conversation_id, m.parent_id],
+            )?;
         }
         Ok(())
     }
 
     /// Copies the path root → `message_id` into a new conversation (Open WebUI "fork").
-    pub fn fork_conversation(&self, conversation_id: &str, message_id: &str) -> Result<Conversation> {
+    pub fn fork_conversation(
+        &self,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> Result<Conversation> {
         let src = self.get_conversation(conversation_id)?;
         let mut chain = Vec::new();
         {
@@ -436,7 +590,13 @@ impl Store {
                     break;
                 }
                 let m: Message = c
-                    .query_row(&format!("SELECT {MSG_COLS} FROM messages WHERE id=?1 AND conversation_id=?2"), params![id, conversation_id], msg_from_row)
+                    .query_row(
+                        &format!(
+                            "SELECT {MSG_COLS} FROM messages WHERE id=?1 AND conversation_id=?2"
+                        ),
+                        params![id, conversation_id],
+                        msg_from_row,
+                    )
                     .optional()?
                     .ok_or_else(|| Error::NotFound(format!("message {id}")))?;
                 cur = m.parent_id.clone();
@@ -444,10 +604,22 @@ impl Store {
             }
         }
         chain.reverse();
-        let new = self.create_conversation(&format!("{} (fork)", src.title.chars().take(60).collect::<String>()), src.folder_id.as_deref(), src.project_id.as_deref(), src.persona_id.as_deref())?;
+        let new = self.create_conversation(
+            &format!("{} (fork)", src.title.chars().take(60).collect::<String>()),
+            src.folder_id.as_deref(),
+            src.project_id.as_deref(),
+            src.persona_id.as_deref(),
+        )?;
         let mut parent: Option<String> = None;
         for m in chain {
-            let added = self.add_message(&new.id, parent.as_deref(), &m.role, &m.content, m.model.as_deref(), m.meta)?;
+            let added = self.add_message(
+                &new.id,
+                parent.as_deref(),
+                &m.role,
+                &m.content,
+                m.model.as_deref(),
+                m.meta,
+            )?;
             parent = Some(added.id);
         }
         self.get_conversation(&new.id)
@@ -457,23 +629,41 @@ impl Store {
     /// Non-destructive compaction: everything up to `upto_message_id` stays visible in the UI but
     /// is sent to the model as `summary` instead.
     pub fn set_summary(&self, id: &str, summary: &str, upto_message_id: &str) -> Result<()> {
-        self.conn.lock().execute("UPDATE conversations SET summary=?2, summary_upto=?3 WHERE id=?1", params![id, summary, upto_message_id])?;
+        self.conn.lock().execute(
+            "UPDATE conversations SET summary=?2, summary_upto=?3 WHERE id=?1",
+            params![id, summary, upto_message_id],
+        )?;
         Ok(())
     }
 
     pub fn clear_summary(&self, id: &str) -> Result<()> {
-        self.conn.lock().execute("UPDATE conversations SET summary=NULL, summary_upto=NULL WHERE id=?1", [id])?;
+        self.conn.lock().execute(
+            "UPDATE conversations SET summary=NULL, summary_upto=NULL WHERE id=?1",
+            [id],
+        )?;
         Ok(())
     }
 
     /// document id → citation number, persistent for the whole chat.
     pub fn get_citations(&self, id: &str) -> Result<BTreeMap<String, u32>> {
-        let s: String = self.conn.lock().query_row("SELECT citations FROM conversations WHERE id=?1", [id], |r| r.get(0)).optional()?.unwrap_or_default();
+        let s: String = self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT citations FROM conversations WHERE id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_default();
         Ok(serde_json::from_str(&s).unwrap_or_default())
     }
 
     pub fn set_citations(&self, id: &str, map: &BTreeMap<String, u32>) -> Result<()> {
-        self.conn.lock().execute("UPDATE conversations SET citations=?2 WHERE id=?1", params![id, serde_json::to_string(map)?])?;
+        self.conn.lock().execute(
+            "UPDATE conversations SET citations=?2 WHERE id=?1",
+            params![id, serde_json::to_string(map)?],
+        )?;
         Ok(())
     }
 
@@ -502,11 +692,23 @@ impl Store {
             },
             None => None,
         };
-        let candidates = self.list_conversations(&ConversationFilter { folder_id, archived, pinned_only: pinned, ..Default::default() })?;
+        let candidates = self.list_conversations(&ConversationFilter {
+            folder_id,
+            archived,
+            pinned_only: pinned,
+            ..Default::default()
+        })?;
         let text = words.join(" ");
         let limit = limit.clamp(1, 200);
         let Some(fts) = crate::rag::fts_query_public(&text) else {
-            return Ok(candidates.into_iter().take(limit).map(|c| SearchResult { snippet: String::new(), conversation: c }).collect());
+            return Ok(candidates
+                .into_iter()
+                .take(limit)
+                .map(|c| SearchResult {
+                    snippet: String::new(),
+                    conversation: c,
+                })
+                .collect());
         };
         // conversation id -> best snippet from message text
         let mut snippets: BTreeMap<String, String> = BTreeMap::new();
@@ -516,7 +718,9 @@ impl Store {
                 "SELECT m.conversation_id, snippet(messages_fts, 0, '', '', '…', 12) FROM messages_fts
                  JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ?1 ORDER BY bm25(messages_fts) LIMIT 500",
             )?;
-            let rows = s.query_map([&fts], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows = s.query_map([&fts], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
             for r in rows {
                 let (cid, snip) = r?;
                 snippets.entry(cid).or_insert(snip);
@@ -525,11 +729,19 @@ impl Store {
         let needles: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
         let mut out = Vec::new();
         for conv in candidates {
-            let title_hit = needles.iter().any(|n| conv.title.to_lowercase().contains(n));
+            let title_hit = needles
+                .iter()
+                .any(|n| conv.title.to_lowercase().contains(n));
             if let Some(snip) = snippets.get(&conv.id) {
-                out.push(SearchResult { snippet: snip.clone(), conversation: conv });
+                out.push(SearchResult {
+                    snippet: snip.clone(),
+                    conversation: conv,
+                });
             } else if title_hit {
-                out.push(SearchResult { snippet: String::new(), conversation: conv });
+                out.push(SearchResult {
+                    snippet: String::new(),
+                    conversation: conv,
+                });
             }
             if out.len() >= limit {
                 break;
@@ -558,28 +770,46 @@ impl Store {
     pub fn export_json(&self, id: &str) -> Result<String> {
         let conv = self.get_conversation(id)?;
         let c = self.conn.lock();
-        let mut s = c.prepare(&format!("SELECT {MSG_COLS} FROM messages WHERE conversation_id=?1 ORDER BY created_at, rowid"))?;
-        let msgs: Vec<Message> = s.query_map([id], msg_from_row)?.collect::<rusqlite::Result<_>>()?;
-        Ok(serde_json::to_string_pretty(&json!({ "version": 1, "conversation": conv, "messages": msgs }))?)
+        let mut s = c.prepare(&format!(
+            "SELECT {MSG_COLS} FROM messages WHERE conversation_id=?1 ORDER BY created_at, rowid"
+        ))?;
+        let msgs: Vec<Message> = s
+            .query_map([id], msg_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(serde_json::to_string_pretty(
+            &json!({ "version": 1, "conversation": conv, "messages": msgs }),
+        )?)
     }
 
     pub fn import_json(&self, json_text: &str) -> Result<Conversation> {
         let v: Value = serde_json::from_str(json_text)?;
-        let conv: Conversation = serde_json::from_value(v["conversation"].clone()).map_err(|e| Error::Invalid(format!("not an AiMitra export: {e}")))?;
-        let msgs: Vec<Message> = serde_json::from_value(v["messages"].clone()).map_err(|e| Error::Invalid(format!("bad messages: {e}")))?;
+        let conv: Conversation = serde_json::from_value(v["conversation"].clone())
+            .map_err(|e| Error::Invalid(format!("not an AiMitra export: {e}")))?;
+        let msgs: Vec<Message> = serde_json::from_value(v["messages"].clone())
+            .map_err(|e| Error::Invalid(format!("bad messages: {e}")))?;
         let new = self.create_conversation(&conv.title, None, None, None)?;
         let mut map: BTreeMap<String, String> = BTreeMap::new();
         let mut last = None;
         for m in msgs {
             let parent = m.parent_id.as_ref().and_then(|p| map.get(p)).cloned();
-            let added = self.add_message(&new.id, parent.as_deref(), &m.role, &m.content, m.model.as_deref(), m.meta)?;
+            let added = self.add_message(
+                &new.id,
+                parent.as_deref(),
+                &m.role,
+                &m.content,
+                m.model.as_deref(),
+                m.meta,
+            )?;
             if conv.current_message_id.as_deref() == Some(m.id.as_str()) {
                 last = Some(added.id.clone());
             }
             map.insert(m.id, added.id);
         }
         if let Some(l) = last {
-            self.conn.lock().execute("UPDATE conversations SET current_message_id=?2 WHERE id=?1", params![new.id, l])?;
+            self.conn.lock().execute(
+                "UPDATE conversations SET current_message_id=?2 WHERE id=?1",
+                params![new.id, l],
+            )?;
         }
         self.get_conversation(&new.id)
     }
@@ -588,34 +818,54 @@ impl Store {
     /// `[{id,title,createdAt,updatedAt,messages:[{role,content,timestamp,timing?}]}]`.
     /// Conversations whose id already exists are skipped, so it is safe to run twice.
     pub fn import_legacy(&self, legacy: &Value) -> Result<usize> {
-        let list = legacy.as_array().ok_or_else(|| Error::Invalid("expected a list of conversations".into()))?;
+        let list = legacy
+            .as_array()
+            .ok_or_else(|| Error::Invalid("expected a list of conversations".into()))?;
         let mut n = 0;
         for item in list {
-            let Some(id) = item["id"].as_str() else { continue };
+            let Some(id) = item["id"].as_str() else {
+                continue;
+            };
             {
                 let c = self.conn.lock();
-                let exists: i64 = c.query_row("SELECT count(*) FROM conversations WHERE id=?1", [id], |r| r.get(0))?;
+                let exists: i64 = c.query_row(
+                    "SELECT count(*) FROM conversations WHERE id=?1",
+                    [id],
+                    |r| r.get(0),
+                )?;
                 if exists > 0 {
                     continue;
                 }
                 let created = item["createdAt"].as_i64().unwrap_or_else(now_ms);
                 let updated = item["updatedAt"].as_i64().unwrap_or(created);
                 let title = item["title"].as_str().unwrap_or("Imported chat");
-                c.execute("INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?1,?2,?3,?4)", params![id, title, created, updated])?;
+                c.execute(
+                    "INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?1,?2,?3,?4)",
+                    params![id, title, created, updated],
+                )?;
             }
             let mut parent: Option<String> = None;
             for m in item["messages"].as_array().into_iter().flatten() {
                 let role = m["role"].as_str().unwrap_or("user");
                 let content = m["content"].as_str().unwrap_or("");
-                let meta = m.get("timing").map(|t| json!({ "timing": t })).unwrap_or_else(|| json!({}));
+                let meta = m
+                    .get("timing")
+                    .map(|t| json!({ "timing": t }))
+                    .unwrap_or_else(|| json!({}));
                 let added = self.add_message(id, parent.as_deref(), role, content, None, meta)?;
                 if let Some(ts) = m["timestamp"].as_i64() {
-                    self.conn.lock().execute("UPDATE messages SET created_at=?2 WHERE id=?1", params![added.id, ts])?;
+                    self.conn.lock().execute(
+                        "UPDATE messages SET created_at=?2 WHERE id=?1",
+                        params![added.id, ts],
+                    )?;
                 }
                 parent = Some(added.id);
             }
             if let Some(u) = item["updatedAt"].as_i64() {
-                self.conn.lock().execute("UPDATE conversations SET updated_at=?2 WHERE id=?1", params![id, u])?;
+                self.conn.lock().execute(
+                    "UPDATE conversations SET updated_at=?2 WHERE id=?1",
+                    params![id, u],
+                )?;
             }
             n += 1;
         }

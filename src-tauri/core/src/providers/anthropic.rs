@@ -12,7 +12,12 @@ fn api(cfg: &ProviderConfig, path: &str) -> String {
 
 pub(crate) fn chat_body(req: &ChatRequest) -> Value {
     let p = &req.params;
-    let system: Vec<&str> = req.messages.iter().filter(|m| m.role == Role::System).map(|m| m.content.as_str()).collect();
+    let system: Vec<&str> = req
+        .messages
+        .iter()
+        .filter(|m| m.role == Role::System)
+        .map(|m| m.content.as_str())
+        .collect();
     let messages: Vec<Value> = req
         .messages
         .iter()
@@ -38,11 +43,21 @@ pub(crate) fn chat_body(req: &ChatRequest) -> Value {
         "messages": messages,
     });
     let o = body.as_object_mut().expect("object");
-    if !system.is_empty() { o.insert("system".into(), json!(system.join("\n\n"))); }
-    if let Some(v) = p.temperature { o.insert("temperature".into(), json!(v)); }
-    if let Some(v) = p.top_p { o.insert("top_p".into(), json!(v)); }
-    if let Some(v) = p.top_k { o.insert("top_k".into(), json!(v)); }
-    if !p.stop.is_empty() { o.insert("stop_sequences".into(), json!(p.stop)); }
+    if !system.is_empty() {
+        o.insert("system".into(), json!(system.join("\n\n")));
+    }
+    if let Some(v) = p.temperature {
+        o.insert("temperature".into(), json!(v));
+    }
+    if let Some(v) = p.top_p {
+        o.insert("top_p".into(), json!(v));
+    }
+    if let Some(v) = p.top_k {
+        o.insert("top_k".into(), json!(v));
+    }
+    if !p.stop.is_empty() {
+        o.insert("stop_sequences".into(), json!(p.stop));
+    }
     body
 }
 
@@ -51,8 +66,12 @@ pub(crate) fn chat_request(c: &Client, cfg: &ProviderConfig, req: &ChatRequest) 
 }
 
 pub(crate) fn parse_line(line: &str) -> Result<Vec<Ev>> {
-    let Some(data) = sse_data(line) else { return Ok(vec![]) };
-    let Ok(v) = serde_json::from_str::<Value>(data) else { return Ok(vec![]) };
+    let Some(data) = sse_data(line) else {
+        return Ok(vec![]);
+    };
+    let Ok(v) = serde_json::from_str::<Value>(data) else {
+        return Ok(vec![]);
+    };
     match v["type"].as_str() {
         Some("content_block_delta") => Ok(v["delta"]["text"]
             .as_str()
@@ -64,9 +83,16 @@ pub(crate) fn parse_line(line: &str) -> Result<Vec<Ev>> {
             completion: None,
             tps: None,
         }]),
-        Some("message_delta") => Ok(vec![Ev::Usage { prompt: None, completion: u32_of(&v["usage"]["output_tokens"]), tps: None }]),
+        Some("message_delta") => Ok(vec![Ev::Usage {
+            prompt: None,
+            completion: u32_of(&v["usage"]["output_tokens"]),
+            tps: None,
+        }]),
         Some("message_stop") => Ok(vec![Ev::Done]),
-        Some("error") => Err(Error::Provider { status: 200, message: error_message(&v["error"]) }),
+        Some("error") => Err(Error::Provider {
+            status: 200,
+            message: error_message(&v["error"]),
+        }),
         _ => Ok(vec![]),
     }
 }
@@ -102,18 +128,32 @@ mod tests {
     #[test]
     fn body_has_top_level_system_and_default_max_tokens() {
         let mut u = ChatMessage::user("look");
-        u.images.push(ImageData { mime: "image/jpeg".into(), base64: "QQ==".into() });
+        u.images.push(ImageData {
+            mime: "image/jpeg".into(),
+            base64: "QQ==".into(),
+        });
         let req = ChatRequest {
             model: "claude".into(),
-            messages: vec![ChatMessage::system("be brief"), ChatMessage::system("be kind"), u],
-            params: GenParams { stop: vec!["END".into()], top_k: Some(5), ..Default::default() },
+            messages: vec![
+                ChatMessage::system("be brief"),
+                ChatMessage::system("be kind"),
+                u,
+            ],
+            params: GenParams {
+                stop: vec!["END".into()],
+                top_k: Some(5),
+                ..Default::default()
+            },
         };
         let b = chat_body(&req);
         assert_eq!(b["system"], "be brief\n\nbe kind");
         assert_eq!(b["max_tokens"], 4096);
         assert_eq!(b["stop_sequences"][0], "END");
         assert_eq!(b["messages"].as_array().unwrap().len(), 1);
-        assert_eq!(b["messages"][0]["content"][0]["source"]["media_type"], "image/jpeg");
+        assert_eq!(
+            b["messages"][0]["content"][0]["source"]["media_type"],
+            "image/jpeg"
+        );
         assert_eq!(b["messages"][0]["content"][1]["text"], "look");
     }
 
@@ -123,16 +163,44 @@ mod tests {
         assert_eq!(t, vec![Ev::Token("yo".into())]);
         assert!(parse_line("event: content_block_delta").unwrap().is_empty());
         let s = parse_line(r#"data: {"type":"message_start","message":{"usage":{"input_tokens":7,"output_tokens":1}}}"#).unwrap();
-        assert_eq!(s, vec![Ev::Usage { prompt: Some(7), completion: None, tps: None }]);
-        let d = parse_line(r#"data: {"type":"message_delta","usage":{"output_tokens":12}}"#).unwrap();
-        assert_eq!(d, vec![Ev::Usage { prompt: None, completion: Some(12), tps: None }]);
-        assert_eq!(parse_line(r#"data: {"type":"message_stop"}"#).unwrap(), vec![Ev::Done]);
-        assert!(parse_line(r#"data: {"type":"error","error":{"type":"overloaded_error","message":"busy"}}"#).unwrap_err().to_string().contains("busy"));
+        assert_eq!(
+            s,
+            vec![Ev::Usage {
+                prompt: Some(7),
+                completion: None,
+                tps: None
+            }]
+        );
+        let d =
+            parse_line(r#"data: {"type":"message_delta","usage":{"output_tokens":12}}"#).unwrap();
+        assert_eq!(
+            d,
+            vec![Ev::Usage {
+                prompt: None,
+                completion: Some(12),
+                tps: None
+            }]
+        );
+        assert_eq!(
+            parse_line(r#"data: {"type":"message_stop"}"#).unwrap(),
+            vec![Ev::Done]
+        );
+        assert!(parse_line(
+            r#"data: {"type":"error","error":{"type":"overloaded_error","message":"busy"}}"#
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("busy"));
     }
 
     #[test]
     fn v1_suffix_tolerated() {
-        let c = ProviderConfig::new("a", "A", ProviderKind::Anthropic, "https://api.anthropic.com/v1");
+        let c = ProviderConfig::new(
+            "a",
+            "A",
+            ProviderKind::Anthropic,
+            "https://api.anthropic.com/v1",
+        );
         assert_eq!(api(&c, "messages"), "https://api.anthropic.com/v1/messages");
     }
 }

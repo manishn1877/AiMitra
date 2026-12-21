@@ -24,13 +24,29 @@ pub enum Risk {
     High,
 }
 
-const RISKY_WORDS: &[&str] =
-    &["write", "delete", "remove", "exec", "run", "shell", "send", "post", "drop", "kill", "rm", "move", "overwrite", "format"];
+const RISKY_WORDS: &[&str] = &[
+    "write",
+    "delete",
+    "remove",
+    "exec",
+    "run",
+    "shell",
+    "send",
+    "post",
+    "drop",
+    "kill",
+    "rm",
+    "move",
+    "overwrite",
+    "format",
+];
 
 fn name_is_risky(name: &str) -> bool {
     name.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
-        .any(|w| RISKY_WORDS.contains(&w) || RISKY_WORDS.iter().any(|r| r.len() > 3 && w.starts_with(r)))
+        .any(|w| {
+            RISKY_WORDS.contains(&w) || RISKY_WORDS.iter().any(|r| r.len() > 3 && w.starts_with(r))
+        })
 }
 
 fn hint(annotations: &Value, key: &str) -> Option<bool> {
@@ -49,7 +65,11 @@ pub fn classify(name: &str, annotations: &Value) -> Risk {
 
 /// Explicit user choice wins. Otherwise: read-only low-risk tools run without a prompt,
 /// everything else asks.
-pub fn effective_policy(explicit: Option<ToolPolicy>, risk: Risk, annotations: &Value) -> ToolPolicy {
+pub fn effective_policy(
+    explicit: Option<ToolPolicy>,
+    risk: Risk,
+    annotations: &Value,
+) -> ToolPolicy {
     if let Some(p) = explicit {
         return p;
     }
@@ -94,8 +114,13 @@ impl Approver for FixedApprover {
 }
 
 /// Runs an approval future with a deadline; expiry is a [`ApprovalDecision::Timeout`] (a refusal).
-pub async fn with_timeout<F: Future<Output = ApprovalDecision>>(dur: Duration, fut: F) -> ApprovalDecision {
-    tokio::time::timeout(dur, fut).await.unwrap_or(ApprovalDecision::Timeout)
+pub async fn with_timeout<F: Future<Output = ApprovalDecision>>(
+    dur: Duration,
+    fut: F,
+) -> ApprovalDecision {
+    tokio::time::timeout(dur, fut)
+        .await
+        .unwrap_or(ApprovalDecision::Timeout)
 }
 
 #[cfg(test)]
@@ -106,17 +131,36 @@ mod tests {
     #[test]
     fn classification_and_defaults() {
         assert_eq!(classify("read_file", &json!({})), Risk::Low);
-        for n in ["delete_all", "run_command", "write_file", "send-email", "shell", "killProcess"] {
+        for n in [
+            "delete_all",
+            "run_command",
+            "write_file",
+            "send-email",
+            "shell",
+            "killProcess",
+        ] {
             assert_eq!(classify(n, &json!({})), Risk::High, "{n}");
         }
-        assert_eq!(classify("list", &json!({"destructiveHint": true})), Risk::High);
+        assert_eq!(
+            classify("list", &json!({"destructiveHint": true})),
+            Risk::High
+        );
         let ro = json!({"readOnlyHint": true});
         assert_eq!(effective_policy(None, Risk::Low, &ro), ToolPolicy::Allow);
-        assert_eq!(effective_policy(None, Risk::Low, &json!({})), ToolPolicy::Ask);
+        assert_eq!(
+            effective_policy(None, Risk::Low, &json!({})),
+            ToolPolicy::Ask
+        );
         // a server cannot talk its way out of the prompt for a risky-looking tool
         assert_eq!(effective_policy(None, Risk::High, &ro), ToolPolicy::Ask);
-        assert_eq!(effective_policy(Some(ToolPolicy::Allow), Risk::High, &json!({})), ToolPolicy::Allow);
-        assert_eq!(effective_policy(Some(ToolPolicy::Deny), Risk::Low, &ro), ToolPolicy::Deny);
+        assert_eq!(
+            effective_policy(Some(ToolPolicy::Allow), Risk::High, &json!({})),
+            ToolPolicy::Allow
+        );
+        assert_eq!(
+            effective_policy(Some(ToolPolicy::Deny), Risk::Low, &ro),
+            ToolPolicy::Deny
+        );
     }
 
     #[tokio::test]

@@ -25,6 +25,7 @@ mod stdio;
 mod tests;
 
 pub use client::{Client, RawTool};
+pub use config::validate_name;
 pub use config::{McpConfig, ServerConfig, ServerOptions, Transport};
 pub use log::{redact_args, scrub as scrub_secrets, LogDecision, LogSink, ToolLog, ToolLogEntry};
 pub use manager::{assign_qualified_names, McpManager, ServerState, ServerStatus, ToolInfo};
@@ -34,7 +35,6 @@ pub use policy::{
 };
 pub use result::ToolResult;
 pub use stdio::scrub_env;
-pub use config::validate_name;
 
 use crate::Error;
 

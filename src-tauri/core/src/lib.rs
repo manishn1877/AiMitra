@@ -17,6 +17,7 @@ pub mod prompt;
 pub mod providers;
 pub mod rag;
 pub mod secrets;
+pub mod skills;
 pub mod store;
 pub mod tickets;
 pub mod vector;

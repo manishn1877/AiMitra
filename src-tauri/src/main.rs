@@ -7,10 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+mod agent_gate;
 mod chat;
 mod engine;
 mod exec_policy;
-mod agent_gate;
 mod hub;
 mod hub_data;
 mod offline;
@@ -1138,7 +1138,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .join("models");
 
     let app_state = Arc::new(AppState::new(models_dir.clone())?);
-    let hub = Arc::new(hub::Hub::open(&data_dir().unwrap_or_else(|| PathBuf::from(".")).join("aimitra"))?);
+    let hub = Arc::new(hub::Hub::open(
+        &data_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("aimitra"),
+    )?);
 
     // Load settings from disk (best-effort; the app can run with defaults)
     let state_clone = app_state.clone();
@@ -1293,22 +1297,96 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            hub::providers_list, hub::provider_presets, hub::provider_save, hub::provider_delete, hub::provider_test, hub::provider_models, hub::models_all,
-            hub::chat_send, hub::chat_raw, hub::chat_cancel, hub::chat_compare, hub::conv_compact, hub::conv_clear_summary,
-            hub::doc_ingest, hub::doc_ingest_folder, hub::doc_reindex, hub::rag_settings_get, hub::rag_settings_set, hub::doc_ingest_text, hub::doc_list, hub::doc_delete, hub::doc_search, hub::doc_summarize, hub::embeddings_sync,
-            hub::tool_approval_respond, agent_gate::agent_request_approval, agent_gate::agent_propose_write, agent_gate::agent_apply_write, agent_gate::agent_reject_write, agent_gate::agent_end_run, hub::mcp_get_config, hub::mcp_set_config, hub::mcp_status, hub::mcp_start, hub::mcp_stop, hub::mcp_restart,
-            hub::mcp_tools, hub::mcp_set_policy, hub::mcp_set_tool_enabled, hub::mcp_log, hub::mcp_call,
-            agent_gate::agent_web_fetch, hub::agent_data_profile, hub::agent_memory_propose,
-            hub_data::conv_list, hub_data::conv_create, hub_data::conv_get, hub_data::conv_path, hub_data::conv_rename, hub_data::conv_delete,
-            hub_data::conv_delete_all, hub_data::conv_set_flags, hub_data::conv_move, hub_data::conv_set_project, hub_data::conv_set_persona,
-            hub_data::conv_search, hub_data::conv_fork, hub_data::conv_switch_branch, hub_data::message_update, hub_data::message_delete,
-            hub_data::message_get, hub_data::message_append_note, hub_data::conv_export, hub_data::conv_import_json, hub_data::conv_import_legacy,
-            hub_data::folder_list, hub_data::folder_create, hub_data::folder_rename, hub_data::folder_delete,
-            hub_data::persona_list, hub_data::persona_save, hub_data::persona_delete, hub_data::setting_get, hub_data::setting_set,
-            hub_data::memory_list, hub_data::memory_create, hub_data::memory_update, hub_data::memory_delete, hub_data::memory_delete_all,
-            hub_data::memory_approve, hub_data::memory_reject, hub_data::memory_set_enabled, hub_data::memory_set_pinned,
-            hub_data::memory_export, hub_data::memory_import,
-
+            hub::providers_list,
+            hub::provider_presets,
+            hub::provider_save,
+            hub::provider_delete,
+            hub::provider_test,
+            hub::provider_models,
+            hub::models_all,
+            hub::chat_send,
+            hub::chat_raw,
+            hub::chat_cancel,
+            hub::chat_compare,
+            hub::conv_compact,
+            hub::conv_clear_summary,
+            hub::skill_list,
+            hub::skill_save,
+            hub::skill_delete,
+            hub::skill_set_enabled,
+            hub::agent_use_skill,
+            hub::doc_ingest,
+            hub::doc_ingest_folder,
+            hub::doc_reindex,
+            hub::rag_settings_get,
+            hub::rag_settings_set,
+            hub::doc_ingest_text,
+            hub::doc_list,
+            hub::doc_delete,
+            hub::doc_search,
+            hub::doc_summarize,
+            hub::embeddings_sync,
+            hub::tool_approval_respond,
+            agent_gate::agent_request_approval,
+            agent_gate::agent_propose_write,
+            agent_gate::agent_apply_write,
+            agent_gate::agent_reject_write,
+            agent_gate::agent_end_run,
+            hub::mcp_get_config,
+            hub::mcp_set_config,
+            hub::mcp_status,
+            hub::mcp_start,
+            hub::mcp_stop,
+            hub::mcp_restart,
+            hub::mcp_tools,
+            hub::mcp_set_policy,
+            hub::mcp_set_tool_enabled,
+            hub::mcp_log,
+            hub::mcp_call,
+            agent_gate::agent_web_fetch,
+            hub::agent_data_profile,
+            hub::agent_memory_propose,
+            hub_data::conv_list,
+            hub_data::conv_create,
+            hub_data::conv_get,
+            hub_data::conv_path,
+            hub_data::conv_rename,
+            hub_data::conv_delete,
+            hub_data::conv_delete_all,
+            hub_data::conv_set_flags,
+            hub_data::conv_move,
+            hub_data::conv_set_project,
+            hub_data::conv_set_persona,
+            hub_data::conv_search,
+            hub_data::conv_fork,
+            hub_data::conv_switch_branch,
+            hub_data::message_update,
+            hub_data::message_delete,
+            hub_data::message_get,
+            hub_data::message_append_note,
+            hub_data::conv_export,
+            hub_data::conv_import_json,
+            hub_data::conv_import_legacy,
+            hub_data::folder_list,
+            hub_data::folder_create,
+            hub_data::folder_rename,
+            hub_data::folder_delete,
+            hub_data::persona_list,
+            hub_data::persona_save,
+            hub_data::persona_delete,
+            hub_data::setting_get,
+            hub_data::setting_set,
+            hub_data::memory_list,
+            hub_data::memory_create,
+            hub_data::memory_update,
+            hub_data::memory_delete,
+            hub_data::memory_delete_all,
+            hub_data::memory_approve,
+            hub_data::memory_reject,
+            hub_data::memory_set_enabled,
+            hub_data::memory_set_pinned,
+            hub_data::memory_export,
+            hub_data::memory_import,
             get_settings,
             save_settings,
             get_system_info,

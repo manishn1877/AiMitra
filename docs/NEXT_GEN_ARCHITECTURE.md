@@ -65,3 +65,8 @@ Data: one SQLite file (`aimitra/aimitra.db`) with FTS5 for chats, documents and 
 - `check_internet` (existing status-bar indicator) contacts huggingface.co periodically; it sends no user data but is network traffic you may want to disable.
 - `chatStore.ts` (old localStorage store) is no longer used by the UI and can be deleted once the 0.3 → 0.4 migration is no longer needed.
 - Version number is 0.4.0 but nothing is tagged or released.
+
+## Reference-pack additions
+`tickets.rs` (approval tickets), `skills.rs` (SKILL.md store), `rag/office.rs` (PPTX/XLSX), `rag/settings.rs`
+and folder ingestion live in `aimitra-core`; `agent_gate.rs` in the Tauri crate enforces tickets. Providers retry
+temporary errors and report time-to-first-token. Details: `docs/UPGRADE_FROM_JAN_LOBEHUB.md`.

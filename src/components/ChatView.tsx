@@ -6,7 +6,7 @@ import {
   Minimize2, Pencil, Plus, RefreshCw, Send, Square, User, Volume2, X, Zap,
 } from 'lucide-react'
 import { cn } from '../lib/utils'
-import { api, type Memory, type PathItem, type Source } from '../lib/api'
+import { api, type Memory, type PathItem, type Skill, type Source } from '../lib/api'
 import { useChat } from '../hooks/useChat'
 import { useVoice } from '../hooks/useVoice'
 import { useConvStore } from '../lib/convStore'
@@ -69,6 +69,7 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
   const setAutoOpenEditor = usePrefs((s) => s.setAutoOpenEditor)
   const autoRunCode = usePrefs((s) => s.autoRunCode)
   const setAutoRunCode = usePrefs((s) => s.setAutoRunCode)
+  const [skills, setSkills] = useState<Skill[]>([])
   const [localContext, setLocalContext] = useState<number | null>(null)
 
   const [input, setInput] = useState('')
@@ -109,6 +110,10 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
     const el = scroller.current
     if (el && atBottom) el.scrollTop = el.scrollHeight
   }, [path, chat.streamingText, pendingUser, atBottom])
+
+  useEffect(() => {
+    api.skillList().then((r) => setSkills(r.skills.filter((k) => k.enabled && k.userInvocable))).catch(() => setSkills([]))
+  }, [activeId, plusOpen])
 
   useEffect(() => {
     setEditing(null)
@@ -156,7 +161,7 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
   )
 
   const doSend = useCallback(
-    async (opts: { content?: string; parentId?: string | null; asRoot?: boolean; regenerateOf?: string; attachments?: AttachedFile[]; images?: typeof images }) => {
+    async (opts: { content?: string; parentId?: string | null; asRoot?: boolean; regenerateOf?: string; skillNames?: string[]; attachments?: AttachedFile[]; images?: typeof images }) => {
       if (!ref) return
       const text = opts.content ?? ''
       setNotice(null)
@@ -190,6 +195,7 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
         useMemory,
         documentIds: useDocs ? null : [],
         regenerateOf: opts.regenerateOf,
+        skillNames: opts.skillNames,
         promptOverride: override,
       })
       setPendingUser(null)
@@ -209,18 +215,30 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
     const raw = text.trim()
     if (!raw || chat.isGenerating || !modelReady) return
     stopSpeaking()
-    const expanded = expandSlash(raw) ?? raw
+    // "/skill-name your request" applies that skill to this message only.
+    const m = /^\/([a-z0-9-]+)(?:\s+([\s\S]*))?$/.exec(raw)
+    const skill = m ? skills.find((k) => k.name === m[1]) : undefined
+    if (skill && !(m?.[2] ?? '').trim()) {
+      setNotice(`Add your request after /${skill.name}, for example “/${skill.name} review this function”.`)
+      return
+    }
+    const expanded = skill ? (m?.[2] ?? '').trim() : (expandSlash(raw) ?? raw)
     const content = expanded
     const attachments = files
     const imgs = images
     setInput('')
     setFiles([])
     setImages([])
-    await doSend({ content, attachments, images: imgs })
+    await doSend({ content, attachments, images: imgs, skillNames: skill ? [skill.name] : undefined })
   }
 
   submitTextRef.current = submitText
-  const slash = input.startsWith('/') && !input.includes(' ') ? suggestSlash(input) : []
+  const slash = (() => {
+    if (!input.startsWith('/') || input.includes(' ')) return []
+    const q = input.slice(1).toLowerCase()
+    const mine = skills.filter((k) => k.name.startsWith(q)).map((k) => ({ name: k.name, hint: `skill · ${k.description}` }))
+    return [...suggestSlash(input), ...mine].slice(0, 8)
+  })()
 
   const attachFile = async () => {
     setPlusOpen(false)
@@ -610,7 +628,7 @@ function MessageRow({ m, isLast, busy, editing, question, providerName, onEditCh
           </span>
           {!isUser && (
             <span className="ml-1 text-[11px] text-slate-400">
-              {[m.model, providerName && providerName !== 'On this computer' ? providerName : null, timing?.tokensPerSecond ? `${timing.tokensPerSecond.toFixed(1)} tok/s` : null, m.meta.stopped ? 'stopped' : null].filter(Boolean).join(' · ')}
+              {[m.model, providerName && providerName !== 'On this computer' ? providerName : null, timing?.tokensPerSecond ? `${timing.tokensPerSecond.toFixed(1)} tok/s` : null, timing?.firstTokenMs ? `first token ${(timing.firstTokenMs / 1000).toFixed(1)} s` : null, timing?.retries ? `retried ${timing.retries}×` : null, m.meta.stopped ? 'stopped' : null].filter(Boolean).join(' · ')}
             </span>
           )}
           {!isUser && isLast && !busy && <ReplyFeedback messageId={m.id} reply={m.content} question={question} model={m.model ?? ''} />}

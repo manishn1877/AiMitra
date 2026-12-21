@@ -23,7 +23,9 @@ pub fn to_blob(v: &[f32]) -> Vec<u8> {
 }
 
 pub fn from_blob(b: &[u8]) -> Vec<f32> {
-    b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    b.chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
 }
 
 /// Weighted reciprocal-rank fusion of ranked id lists. `k` is the usual damping constant (60).
@@ -40,7 +42,13 @@ pub fn rrf<T: Clone + Eq + std::hash::Hash>(lists: &[(f32, Vec<T>)], k: f32) -> 
             *scores.entry(id.clone()).or_insert(0.0) += weight / (k + rank as f32 + 1.0);
         }
     }
-    let mut out: Vec<(T, f32)> = order.into_iter().map(|id| { let s = scores[&id]; (id, s) }).collect();
+    let mut out: Vec<(T, f32)> = order
+        .into_iter()
+        .map(|id| {
+            let s = scores[&id];
+            (id, s)
+        })
+        .collect();
     out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     out
 }
@@ -63,8 +71,14 @@ mod tests {
     }
     #[test]
     fn rrf_prefers_items_in_both_lists() {
-        let out = rrf(&[(1.0, vec!["a", "b", "c"]), (1.0, vec!["c", "b", "d"])], 60.0);
-        assert!(out[0].0 == "b" || out[0].0 == "c", "items in both lists beat single-list items");
+        let out = rrf(
+            &[(1.0, vec!["a", "b", "c"]), (1.0, vec!["c", "b", "d"])],
+            60.0,
+        );
+        assert!(
+            out[0].0 == "b" || out[0].0 == "c",
+            "items in both lists beat single-list items"
+        );
         assert_ne!(out[0].0, "a");
         assert!(out.iter().any(|(id, _)| *id == "d"));
     }

@@ -29,7 +29,9 @@ impl LineBuffer {
 }
 
 fn decode(raw: &[u8]) -> String {
-    String::from_utf8_lossy(raw).trim_end_matches(['\n', '\r']).to_string()
+    String::from_utf8_lossy(raw)
+        .trim_end_matches(['\n', '\r'])
+        .to_string()
 }
 
 /// The payload of an SSE `data:` line (`None` for comments, `event:` lines, blanks, empty data).

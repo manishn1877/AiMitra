@@ -101,11 +101,16 @@ impl Store {
     }
 
     fn init(conn: Connection) -> Result<Store> {
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;").ok();
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;",
+        )
+        .ok();
         conn.execute_batch(SCHEMA)?;
         crate::rag::init(&conn)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        Ok(Store { conn: Mutex::new(conn) })
+        Ok(Store {
+            conn: Mutex::new(conn),
+        })
     }
 
     /// Runs `f` with the connection (used for RAG / memory functions that take `&Connection`).
@@ -131,6 +136,9 @@ impl crate::mcp::LogSink for Store {
             ],
         );
         // keep the table bounded
-        let _ = c.execute("DELETE FROM tool_log WHERE id <= (SELECT max(id) FROM tool_log) - 5000", []);
+        let _ = c.execute(
+            "DELETE FROM tool_log WHERE id <= (SELECT max(id) FROM tool_log) - 5000",
+            [],
+        );
     }
 }

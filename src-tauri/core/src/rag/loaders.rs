@@ -34,25 +34,93 @@ pub struct LoadedDoc {
 }
 
 const CODE_EXTS: &[&str] = &[
-    "rs", "py", "js", "jsx", "ts", "tsx", "mjs", "cjs", "go", "java", "kt", "swift", "c", "h", "cc", "cpp", "hpp",
-    "cs", "rb", "php", "sh", "bash", "zsh", "ps1", "bat", "sql", "html", "htm", "css", "scss", "less", "vue",
-    "svelte", "toml", "yaml", "yml", "ini", "cfg", "xml", "lua", "r", "scala", "dart", "ex", "exs", "hs", "pl",
-    "tf", "gradle", "proto", "graphql", "dockerfile", "makefile", "cmake", "jsonl", "ndjson",
+    "rs",
+    "py",
+    "js",
+    "jsx",
+    "ts",
+    "tsx",
+    "mjs",
+    "cjs",
+    "go",
+    "java",
+    "kt",
+    "swift",
+    "c",
+    "h",
+    "cc",
+    "cpp",
+    "hpp",
+    "cs",
+    "rb",
+    "php",
+    "sh",
+    "bash",
+    "zsh",
+    "ps1",
+    "bat",
+    "sql",
+    "html",
+    "htm",
+    "css",
+    "scss",
+    "less",
+    "vue",
+    "svelte",
+    "toml",
+    "yaml",
+    "yml",
+    "ini",
+    "cfg",
+    "xml",
+    "lua",
+    "r",
+    "scala",
+    "dart",
+    "ex",
+    "exs",
+    "hs",
+    "pl",
+    "tf",
+    "gradle",
+    "proto",
+    "graphql",
+    "dockerfile",
+    "makefile",
+    "cmake",
+    "jsonl",
+    "ndjson",
 ];
 const TEXT_EXTS: &[&str] = &["txt", "log", "text", "rst", "adoc", "org", "tex"];
 const BINARY_EXTS: &[&str] = &[
-    "png", "jpg", "jpeg", "gif", "bmp", "webp", "ico", "exe", "dll", "so", "dylib", "bin", "zip", "gz", "tar", "7z",
-    "rar", "mp3", "mp4", "mov", "avi", "mkv", "wav", "flac", "ttf", "otf", "woff", "woff2", "class", "jar", "o",
-    "a", "iso", "gguf",
+    "png", "jpg", "jpeg", "gif", "bmp", "webp", "ico", "exe", "dll", "so", "dylib", "bin", "zip",
+    "gz", "tar", "7z", "rar", "mp3", "mp4", "mov", "avi", "mkv", "wav", "flac", "ttf", "otf",
+    "woff", "woff2", "class", "jar", "o", "a", "iso", "gguf",
 ];
 
 /// Whether folder indexing should even try this file (by extension). Single files the user picks
 /// themselves are still tried with any extension.
 pub fn is_indexable(name: &str) -> bool {
     let lower = name.to_lowercase();
-    let Some((_, ext)) = lower.rsplit_once('.') else { return false };
-    matches!(ext, "pdf" | "docx" | "pptx" | "xlsx" | "csv" | "tsv" | "json" | "md" | "markdown" | "mdx" | "html" | "htm" | "xhtml")
-        || TEXT_EXTS.contains(&ext)
+    let Some((_, ext)) = lower.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        ext,
+        "pdf"
+            | "docx"
+            | "pptx"
+            | "xlsx"
+            | "csv"
+            | "tsv"
+            | "json"
+            | "md"
+            | "markdown"
+            | "mdx"
+            | "html"
+            | "htm"
+            | "xhtml"
+    ) || TEXT_EXTS.contains(&ext)
         || CODE_EXTS.contains(&ext)
 }
 
@@ -83,9 +151,13 @@ pub fn load_with(path: &Path, max_bytes: u64) -> Result<LoadedDoc> {
         )));
     }
     let mut data = Vec::with_capacity(meta.len() as usize);
-    std::fs::File::open(path)?.take(max_bytes + 1).read_to_end(&mut data)?;
+    std::fs::File::open(path)?
+        .take(max_bytes + 1)
+        .read_to_end(&mut data)?;
     if data.len() as u64 > max_bytes {
-        return Err(Error::Invalid("file grew beyond the size limit while reading".into()));
+        return Err(Error::Invalid(
+            "file grew beyond the size limit while reading".into(),
+        ));
     }
     let name = path
         .file_name()
@@ -96,19 +168,49 @@ pub fn load_with(path: &Path, max_bytes: u64) -> Result<LoadedDoc> {
 
 pub fn load_bytes(name: &str, data: &[u8]) -> Result<LoadedDoc> {
     let lower = name.to_lowercase();
-    let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or(lower.as_str());
+    let ext = lower
+        .rsplit_once('.')
+        .map(|(_, e)| e)
+        .unwrap_or(lower.as_str());
     let (kind, mime, pages) = match ext {
         "pdf" => ("pdf", "application/pdf", pdf_pages(data)?),
-        "pptx" => ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", super::office::pptx_pages(data)?),
-        "xlsx" => ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", super::office::xlsx_pages(data)?),
-        "html" | "htm" | "xhtml" => ("html", "text/html", vec![page(crate::netguard::html_to_text(&decode_text(data)?))]),
+        "pptx" => (
+            "pptx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            super::office::pptx_pages(data)?,
+        ),
+        "xlsx" => (
+            "xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            super::office::xlsx_pages(data)?,
+        ),
+        "html" | "htm" | "xhtml" => (
+            "html",
+            "text/html",
+            vec![page(crate::netguard::html_to_text(&decode_text(data)?))],
+        ),
         "doc" | "xls" | "ppt" => {
-            return Err(Error::Invalid(format!("old Office files (.{ext}) are not supported; save a copy as .{}x and add that", ext)));
+            return Err(Error::Invalid(format!(
+                "old Office files (.{ext}) are not supported; save a copy as .{}x and add that",
+                ext
+            )));
         }
-        "docx" => ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx_pages(data, MAX_DOCX_XML_BYTES)?),
+        "docx" => (
+            "docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            docx_pages(data, MAX_DOCX_XML_BYTES)?,
+        ),
         "csv" => ("csv", "text/csv", csv_pages(&decode_text(data)?, b',')),
-        "tsv" => ("csv", "text/tab-separated-values", csv_pages(&decode_text(data)?, b'\t')),
-        "json" => ("json", "application/json", vec![page(json_text(&decode_text(data)?))]),
+        "tsv" => (
+            "csv",
+            "text/tab-separated-values",
+            csv_pages(&decode_text(data)?, b'\t'),
+        ),
+        "json" => (
+            "json",
+            "application/json",
+            vec![page(json_text(&decode_text(data)?))],
+        ),
         "md" | "markdown" | "mdx" => ("markdown", "text/markdown", vec![page(decode_text(data)?)]),
         e if TEXT_EXTS.contains(&e) => ("text", "text/plain", vec![page(decode_text(data)?)]),
         e if CODE_EXTS.contains(&e) => ("code", "text/plain", vec![page(decode_text(data)?)]),
@@ -117,7 +219,10 @@ pub fn load_bytes(name: &str, data: &[u8]) -> Result<LoadedDoc> {
         }
         _ => ("text", "text/plain", vec![page(decode_text(data)?)]),
     };
-    let pages: Vec<Page> = pages.into_iter().filter(|p| !p.text.trim().is_empty()).collect();
+    let pages: Vec<Page> = pages
+        .into_iter()
+        .filter(|p| !p.text.trim().is_empty())
+        .collect();
     if pages.is_empty() {
         return Err(Error::Invalid("the file contains no readable text".into()));
     }
@@ -132,7 +237,11 @@ pub fn load_bytes(name: &str, data: &[u8]) -> Result<LoadedDoc> {
 }
 
 fn page(text: String) -> Page {
-    Page { number: None, label: None, text }
+    Page {
+        number: None,
+        label: None,
+        text,
+    }
 }
 
 /// Decodes text: UTF-8 (BOM stripped), UTF-16 with BOM, else Latin-1. Refuses binary (NUL bytes).
@@ -141,12 +250,20 @@ pub fn decode_text(data: &[u8]) -> Result<String> {
         let le = data[0] == 0xFF;
         let units: Vec<u16> = data[2..]
             .chunks_exact(2)
-            .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
             .collect();
         return Ok(String::from_utf16_lossy(&units));
     }
     if data.iter().take(8192).any(|b| *b == 0) {
-        return Err(Error::Invalid("this looks like a binary file, not text".into()));
+        return Err(Error::Invalid(
+            "this looks like a binary file, not text".into(),
+        ));
     }
     let body = data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data);
     Ok(match std::str::from_utf8(body) {
@@ -213,10 +330,16 @@ pub(crate) fn parse_csv(text: &str, delim: u8) -> Vec<Vec<String>> {
 
 fn csv_pages(text: &str, delim: u8) -> Vec<Page> {
     let rows = parse_csv(text, delim);
-    let Some((header, body)) = rows.split_first() else { return vec![] };
+    let Some((header, body)) = rows.split_first() else {
+        return vec![];
+    };
     let header: Vec<String> = header.iter().map(|h| h.trim().to_string()).collect();
     if body.is_empty() {
-        return vec![Page { number: None, label: Some("header".into()), text: format!("Columns: {}", header.join(", ")) }];
+        return vec![Page {
+            number: None,
+            label: Some("header".into()),
+            text: format!("Columns: {}", header.join(", ")),
+        }];
     }
     let mut pages = Vec::new();
     for (pi, group) in body.chunks(CSV_ROWS_PER_PAGE).enumerate() {
@@ -232,13 +355,21 @@ fn csv_pages(text: &str, delim: u8) -> Vec<Page> {
                 .enumerate()
                 .filter(|(_, v)| !v.trim().is_empty())
                 .map(|(ci, v)| {
-                    let h = header.get(ci).map(|s| s.as_str()).filter(|s| !s.is_empty()).unwrap_or("col");
+                    let h = header
+                        .get(ci)
+                        .map(|s| s.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("col");
                     format!("{h}: {}", v.trim())
                 })
                 .collect();
             out.push_str(&format!("Row {}: {}\n", first + i, cells.join("; ")));
         }
-        pages.push(Page { number: None, label: Some(format!("rows {first}-{last}")), text: out });
+        pages.push(Page {
+            number: None,
+            label: Some(format!("rows {first}-{last}")),
+            text: out,
+        });
     }
     pages
 }
@@ -252,7 +383,9 @@ pub(crate) fn docx_pages(data: &[u8], max_xml: u64) -> Result<Vec<Page>> {
         return Err(Error::Invalid("docx archive has too many entries".into()));
     }
     for i in 0..archive.len() {
-        let f = archive.by_index(i).map_err(|e| Error::Invalid(format!("bad docx: {e}")))?;
+        let f = archive
+            .by_index(i)
+            .map_err(|e| Error::Invalid(format!("bad docx: {e}")))?;
         if f.enclosed_name().is_none() {
             return Err(Error::Invalid("docx contains an unsafe path".into()));
         }
@@ -267,7 +400,9 @@ pub(crate) fn docx_pages(data: &[u8], max_xml: u64) -> Result<Vec<Page>> {
             .read_to_string(&mut xml)
             .map_err(|_| Error::Invalid("could not read document.xml".into()))?;
         if xml.len() as u64 > max_xml {
-            return Err(Error::Invalid("docx content is too large after decompression".into()));
+            return Err(Error::Invalid(
+                "docx content is too large after decompression".into(),
+            ));
         }
     }
     Ok(vec![page(docx_xml_to_text(&xml)?)])
@@ -304,7 +439,12 @@ fn docx_xml_to_text(xml: &str) -> Result<String> {
                         if a.key.local_name().as_ref() == b"val" {
                             let v = String::from_utf8_lossy(&a.value).to_string();
                             if let Some(n) = v.strip_prefix("Heading") {
-                                heading = n.trim().parse::<usize>().ok().map(|n| n.clamp(1, 6)).or(Some(1));
+                                heading = n
+                                    .trim()
+                                    .parse::<usize>()
+                                    .ok()
+                                    .map(|n| n.clamp(1, 6))
+                                    .or(Some(1));
                             } else if v == "Title" {
                                 heading = Some(1);
                             }
@@ -366,14 +506,20 @@ fn docx_xml_to_text(xml: &str) -> Result<String> {
 // ---------------------------------------------------------------- PDF
 
 fn pdf_pages(data: &[u8]) -> Result<Vec<Page>> {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pdf_extract::extract_text_from_mem_by_pages(data)));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        pdf_extract::extract_text_from_mem_by_pages(data)
+    }));
     match result {
-        Err(_) => Err(Error::Invalid("could not parse this PDF (the parser crashed on it)".into())),
+        Err(_) => Err(Error::Invalid(
+            "could not parse this PDF (the parser crashed on it)".into(),
+        )),
         Ok(Err(e)) => {
             let m = e.to_string();
             let l = m.to_lowercase();
             if l.contains("encrypt") || l.contains("password") {
-                Err(Error::Invalid("this PDF is encrypted or password protected".into()))
+                Err(Error::Invalid(
+                    "this PDF is encrypted or password protected".into(),
+                ))
             } else {
                 Err(Error::Invalid(format!("could not read this PDF: {m}")))
             }
@@ -382,7 +528,11 @@ fn pdf_pages(data: &[u8]) -> Result<Vec<Page>> {
             let pages: Vec<Page> = pages
                 .into_iter()
                 .enumerate()
-                .map(|(i, t)| Page { number: Some(i as u32 + 1), label: None, text: t })
+                .map(|(i, t)| Page {
+                    number: Some(i as u32 + 1),
+                    label: None,
+                    text: t,
+                })
                 .filter(|p| !p.text.trim().is_empty())
                 .collect();
             if pages.is_empty() {
@@ -404,7 +554,8 @@ pub(crate) mod fixtures {
         let mut buf = std::io::Cursor::new(Vec::new());
         {
             let mut z = zip::ZipWriter::new(&mut buf);
-            let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            let o = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
             z.start_file("[Content_Types].xml", o).unwrap();
             z.write_all(b"<Types/>").unwrap();
             z.start_file("word/document.xml", o).unwrap();
@@ -423,7 +574,11 @@ pub(crate) mod fixtures {
         let n = pages.len();
         objs.push("<< /Type /Catalog /Pages 2 0 R >>".into());
         let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", 4 + i * 2)).collect();
-        objs.push(format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), n));
+        objs.push(format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            n
+        ));
         objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into());
         for (i, text) in pages.iter().enumerate() {
             let content_id = 5 + i * 2;
@@ -431,7 +586,11 @@ pub(crate) mod fixtures {
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {content_id} 0 R /Resources << /Font << /F1 3 0 R >> >> >>"
             ));
             let stream = format!("BT /F1 12 Tf 72 720 Td ({text}) Tj ET");
-            objs.push(format!("<< /Length {} >>\nstream\n{}\nendstream", stream.len(), stream));
+            objs.push(format!(
+                "<< /Length {} >>\nstream\n{}\nendstream",
+                stream.len(),
+                stream
+            ));
         }
         let mut out = b"%PDF-1.4\n".to_vec();
         let mut offsets = Vec::new();
@@ -440,12 +599,19 @@ pub(crate) mod fixtures {
             out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, o).as_bytes());
         }
         let xref = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes(),
+        );
         for off in offsets {
             out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
         }
         out.extend_from_slice(
-            format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", objs.len() + 1, xref).as_bytes(),
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+                objs.len() + 1,
+                xref
+            )
+            .as_bytes(),
         );
         out
     }
@@ -460,14 +626,21 @@ mod tests {
         assert_eq!(load_bytes("a.txt", b"hello").unwrap().kind, "text");
         assert_eq!(load_bytes("a.md", b"# T\nx").unwrap().kind, "markdown");
         assert_eq!(load_bytes("main.rs", b"fn main(){}").unwrap().kind, "code");
-        assert_eq!(load_bytes("weird.xyz", b"plain words").unwrap().kind, "text");
+        assert_eq!(
+            load_bytes("weird.xyz", b"plain words").unwrap().kind,
+            "text"
+        );
     }
 
     #[test]
     fn decoding_bom_utf16_latin1_and_binary() {
         assert_eq!(decode_text(b"\xEF\xBB\xBFhi").unwrap(), "hi");
         assert_eq!(decode_text(b"caf\xE9").unwrap(), "café");
-        let utf16: Vec<u8> = [0xFFu8, 0xFE].iter().copied().chain("hé".encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
+        let utf16: Vec<u8> = [0xFFu8, 0xFE]
+            .iter()
+            .copied()
+            .chain("hé".encode_utf16().flat_map(|u| u.to_le_bytes()))
+            .collect();
         assert_eq!(decode_text(&utf16).unwrap(), "hé");
         assert!(decode_text(b"ab\0cd").is_err());
         assert!(load_bytes("pic.png", b"x").is_err());
@@ -477,7 +650,10 @@ mod tests {
     #[test]
     fn csv_quotes_and_row_ranges() {
         let rows = parse_csv("a,b\n\"x,1\",\"say \"\"hi\"\"\"\r\n\n3,4", b',');
-        assert_eq!(rows, vec![vec!["a", "b"], vec!["x,1", "say \"hi\""], vec!["3", "4"]]);
+        assert_eq!(
+            rows,
+            vec![vec!["a", "b"], vec!["x,1", "say \"hi\""], vec!["3", "4"]]
+        );
         let mut big = String::from("name,age\n");
         for i in 0..100 {
             big.push_str(&format!("p{i},{i}\n"));
@@ -513,7 +689,10 @@ mod tests {
     fn docx_rejects_garbage_missing_entry_and_bombs() {
         assert!(load_bytes("x.docx", b"not a zip").is_err());
         let d = fixtures::docx("<w:p><w:r><w:t>hello</w:t></w:r></w:p>");
-        assert!(docx_pages(&d, 10).is_err(), "decompression limit must trigger");
+        assert!(
+            docx_pages(&d, 10).is_err(),
+            "decompression limit must trigger"
+        );
         assert!(docx_pages(&d, 10_000).is_ok());
     }
 
@@ -523,8 +702,17 @@ mod tests {
         match load_bytes("t.pdf", &pdf) {
             Ok(d) => {
                 assert_eq!(d.kind, "pdf");
-                assert!(d.pages.iter().any(|p| p.number == Some(1) && p.text.contains("alpaca")), "{:?}", d.pages);
-                assert!(d.pages.iter().any(|p| p.number == Some(2) && p.text.contains("zebra")));
+                assert!(
+                    d.pages
+                        .iter()
+                        .any(|p| p.number == Some(1) && p.text.contains("alpaca")),
+                    "{:?}",
+                    d.pages
+                );
+                assert!(d
+                    .pages
+                    .iter()
+                    .any(|p| p.number == Some(2) && p.text.contains("zebra")));
             }
             Err(e) => panic!("hand-built PDF should be readable: {e}"),
         }
@@ -540,21 +728,37 @@ mod tests {
 
     #[test]
     fn office_and_html_files_load_with_kinds_and_metadata() {
-        let d = load_bytes("deck.pptx", &super::super::office::fixtures::pptx(&["Hello|World"], &[])).unwrap();
-        assert_eq!((d.kind.as_str(), d.pages[0].label.as_deref()), ("pptx", Some("slide 1")));
+        let d = load_bytes(
+            "deck.pptx",
+            &super::super::office::fixtures::pptx(&["Hello|World"], &[]),
+        )
+        .unwrap();
+        assert_eq!(
+            (d.kind.as_str(), d.pages[0].label.as_deref()),
+            ("pptx", Some("slide 1"))
+        );
         let x = load_bytes("book.XLSX", &super::super::office::fixtures::xlsx()).unwrap();
         assert_eq!((x.kind.as_str(), x.pages.len()), ("xlsx", 2));
         let h = load_bytes("page.html", b"<html><head><style>p{}</style><script>alert(1)</script></head><body><h1>Title</h1><p>Body text</p></body></html>").unwrap();
         assert_eq!(h.kind, "html");
         let t = &h.pages[0].text;
-        assert!(t.contains("Title") && t.contains("Body text") && !t.contains("alert") && !t.contains("<p>"), "{t}");
+        assert!(
+            t.contains("Title")
+                && t.contains("Body text")
+                && !t.contains("alert")
+                && !t.contains("<p>"),
+            "{t}"
+        );
     }
 
     #[test]
     fn old_office_formats_explain_what_to_do() {
         for n in ["a.doc", "a.xls", "a.ppt"] {
             let e = load_bytes(n, b"\xD0\xCF\x11\xE0").unwrap_err().to_string();
-            assert!(e.contains("not supported") && e.contains("save a copy"), "{e}");
+            assert!(
+                e.contains("not supported") && e.contains("save a copy"),
+                "{e}"
+            );
         }
     }
 
@@ -565,7 +769,10 @@ mod tests {
         std::fs::write(&p, vec![b'a'; 2000]).unwrap();
         assert!(load_with(&p, 1000).is_err());
         assert!(load_with(&p, 5000).is_ok());
-        assert!(matches!(load(&dir.path().join("nope.txt")), Err(Error::NotFound(_))));
+        assert!(matches!(
+            load(&dir.path().join("nope.txt")),
+            Err(Error::NotFound(_))
+        ));
         assert!(load(dir.path()).is_err());
         #[cfg(unix)]
         {

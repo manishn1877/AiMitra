@@ -46,14 +46,22 @@ pub fn client() -> Client {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Ev {
     Token(String),
-    Usage { prompt: Option<u32>, completion: Option<u32>, tps: Option<f32> },
+    Usage {
+        prompt: Option<u32>,
+        completion: Option<u32>,
+        tps: Option<f32>,
+    },
     Done,
 }
 
 type Parser = fn(&str) -> Result<Vec<Ev>>;
 
 pub(crate) fn join(base: &str, path: &str) -> String {
-    format!("{}/{}", base.trim_end_matches('/'), path.trim_start_matches('/'))
+    format!(
+        "{}/{}",
+        base.trim_end_matches('/'),
+        path.trim_start_matches('/')
+    )
 }
 
 /// Base URL without a trailing `/{ver}` so users may paste either form.
@@ -74,7 +82,10 @@ pub(crate) fn error_message(v: &Value) -> String {
 
 fn looks_secret(tok: &str) -> bool {
     tok.len() >= 20
-        && (tok.starts_with("sk-") || tok.starts_with("sk_") || tok.starts_with("AIza") || tok.starts_with("key-"))
+        && (tok.starts_with("sk-")
+            || tok.starts_with("sk_")
+            || tok.starts_with("AIza")
+            || tok.starts_with("key-"))
 }
 
 fn flush_token(tok: &mut String, out: &mut String) {
@@ -148,7 +159,12 @@ fn key_of(cfg: &ProviderConfig) -> Option<&str> {
 }
 
 /// Builds a request with the provider's auth headers and any user-defined headers.
-pub(crate) fn request(c: &Client, cfg: &ProviderConfig, method: Method, url: String) -> RequestBuilder {
+pub(crate) fn request(
+    c: &Client,
+    cfg: &ProviderConfig,
+    method: Method,
+    url: String,
+) -> RequestBuilder {
     let mut rb = c.request(method, url);
     if let Some(k) = key_of(cfg) {
         rb = match cfg.kind {
@@ -161,7 +177,10 @@ pub(crate) fn request(c: &Client, cfg: &ProviderConfig, method: Method, url: Str
         rb = rb.header("anthropic-version", "2023-06-01");
     }
     for (name, value) in &cfg.extra_headers {
-        if let (Ok(n), Ok(v)) = (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value)) {
+        if let (Ok(n), Ok(v)) = (
+            HeaderName::from_bytes(name.as_bytes()),
+            HeaderValue::from_str(value),
+        ) {
             rb = rb.header(n, v);
         }
     }
@@ -174,11 +193,18 @@ pub(crate) async fn check(resp: Response, cfg: &ProviderConfig) -> Result<Respon
     }
     let status = resp.status().as_u16();
     let body = resp.text().await.unwrap_or_default();
-    Err(Error::Provider { status, message: clean_error(status, &body, key_of(cfg)) })
+    Err(Error::Provider {
+        status,
+        message: clean_error(status, &body, key_of(cfg)),
+    })
 }
 
 pub(crate) async fn get_json(c: &Client, cfg: &ProviderConfig, url: String) -> Result<Value> {
-    let resp = request(c, cfg, Method::GET, url).timeout(SHORT_TIMEOUT).send().await.map_err(net_err)?;
+    let resp = request(c, cfg, Method::GET, url)
+        .timeout(SHORT_TIMEOUT)
+        .send()
+        .await
+        .map_err(net_err)?;
     check(resp, cfg).await?.json().await.map_err(net_err)
 }
 
@@ -189,7 +215,12 @@ pub(crate) async fn post_json(
     body: &Value,
     timeout: Duration,
 ) -> Result<Value> {
-    let resp = request(c, cfg, Method::POST, url).timeout(timeout).json(body).send().await.map_err(net_err)?;
+    let resp = request(c, cfg, Method::POST, url)
+        .timeout(timeout)
+        .json(body)
+        .send()
+        .await
+        .map_err(net_err)?;
     check(resp, cfg).await?.json().await.map_err(net_err)
 }
 
@@ -203,7 +234,11 @@ pub async fn list_models(c: &Client, cfg: &ProviderConfig) -> Result<Vec<ModelIn
     list_models_inner(c, cfg, true).await
 }
 
-async fn list_models_inner(c: &Client, cfg: &ProviderConfig, details: bool) -> Result<Vec<ModelInfo>> {
+async fn list_models_inner(
+    c: &Client,
+    cfg: &ProviderConfig,
+    details: bool,
+) -> Result<Vec<ModelInfo>> {
     match cfg.kind {
         ProviderKind::OpenAiCompat => openai::list(c, cfg).await,
         ProviderKind::Ollama => ollama::list(c, cfg, details).await,
@@ -214,9 +249,13 @@ async fn list_models_inner(c: &Client, cfg: &ProviderConfig, details: bool) -> R
 
 fn friendly(e: &Error) -> String {
     match e {
-        Error::Provider { status: 401 | 403, .. } => "Authentication failed — check the API key.".into(),
+        Error::Provider {
+            status: 401 | 403, ..
+        } => "Authentication failed — check the API key.".into(),
         Error::Provider { status: 404, .. } => "Endpoint not found — check the base URL.".into(),
-        Error::Provider { status: 429, .. } => "Rate limited by the provider — try again shortly.".into(),
+        Error::Provider { status: 429, .. } => {
+            "Rate limited by the provider — try again shortly.".into()
+        }
         Error::Provider { status, message } => format!("The server answered {status}: {message}"),
         Error::Network(m) => {
             let mut s = m.clone();
@@ -241,7 +280,12 @@ pub async fn test_connection(c: &Client, cfg: &ProviderConfig) -> ConnectionStat
             message: format!("Connected — {} model(s) found.", models.len()),
             model_count: models.len(),
         },
-        Err(e) => ConnectionStatus { ok: false, latency_ms, message: friendly(&e), model_count: 0 },
+        Err(e) => ConnectionStatus {
+            ok: false,
+            latency_ms,
+            message: friendly(&e),
+            model_count: 0,
+        },
     }
 }
 
@@ -263,7 +307,11 @@ impl Acc {
                     self.text.push_str(&t);
                     on_token(&t);
                 }
-                Ev::Usage { prompt, completion, tps } => {
+                Ev::Usage {
+                    prompt,
+                    completion,
+                    tps,
+                } => {
                     self.prompt = prompt.or(self.prompt);
                     self.completion = completion.or(self.completion);
                     self.tps = tps.or(self.tps);
@@ -277,9 +325,10 @@ impl Acc {
 
 fn parse_checked(parse: Parser, line: &str, key: Option<&str>) -> Result<Vec<Ev>> {
     parse(line).map_err(|e| match e {
-        Error::Provider { status, message } => {
-            Error::Provider { status, message: truncate(&redact(&message, key), 500) }
-        }
+        Error::Provider { status, message } => Error::Provider {
+            status,
+            message: truncate(&redact(&message, key), 500),
+        },
         other => other,
     })
 }
@@ -298,6 +347,13 @@ async fn drive(
     let mut acc = Acc::default();
     let mut stopped = false;
     let mut finished = false;
+    let mut first_token_ms: Option<u64> = None;
+    let mut tap = |t: &str| {
+        if first_token_ms.is_none() && !t.is_empty() {
+            first_token_ms = Some(start.elapsed().as_millis() as u64);
+        }
+        on_token(t)
+    };
 
     'outer: loop {
         tokio::select! {
@@ -308,7 +364,7 @@ async fn drive(
                 Some(Err(e)) => return Err(net_err(e)),
                 Some(Ok(bytes)) => {
                     for line in lines.push(&bytes) {
-                        if acc.apply(parse_checked(parse, &line, key)?, on_token) {
+                        if acc.apply(parse_checked(parse, &line, key)?, &mut tap) {
                             finished = true;
                             break 'outer;
                         }
@@ -319,7 +375,7 @@ async fn drive(
     }
     if !stopped && !finished {
         if let Some(line) = lines.finish() {
-            acc.apply(parse_checked(parse, &line, key)?, on_token);
+            acc.apply(parse_checked(parse, &line, key)?, &mut tap);
         }
     }
     drop(stream); // closes the connection when stopping early
@@ -336,6 +392,8 @@ async fn drive(
         duration_ms,
         tokens_per_second: tps,
         stopped,
+        first_token_ms,
+        retries: 0,
     })
 }
 
@@ -355,21 +413,62 @@ pub async fn stream_chat(
         return Err(Error::Invalid("no messages to send".into()));
     }
     let start = Instant::now();
-    let (rb, parser): (RequestBuilder, Parser) = match cfg.kind {
-        ProviderKind::OpenAiCompat => (openai::chat_request(c, cfg, req), openai::parse_line),
-        ProviderKind::Ollama => (ollama::chat_request(c, cfg, req), ollama::parse_line),
-        ProviderKind::Anthropic => (anthropic::chat_request(c, cfg, req), anthropic::parse_line),
-        ProviderKind::Gemini => (gemini::chat_request(c, cfg, req), gemini::parse_line),
-    };
-    let resp = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => {
-            return Ok(ChatOutcome { stopped: true, ..Default::default() });
+    let mut retries = 0u32;
+    loop {
+        let (rb, parser): (RequestBuilder, Parser) = match cfg.kind {
+            ProviderKind::OpenAiCompat => (openai::chat_request(c, cfg, req), openai::parse_line),
+            ProviderKind::Ollama => (ollama::chat_request(c, cfg, req), ollama::parse_line),
+            ProviderKind::Anthropic => {
+                (anthropic::chat_request(c, cfg, req), anthropic::parse_line)
+            }
+            ProviderKind::Gemini => (gemini::chat_request(c, cfg, req), gemini::parse_line),
+        };
+        let resp = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                return Ok(ChatOutcome { stopped: true, retries, ..Default::default() });
+            }
+            r = rb.send() => r.map_err(net_err)?,
+        };
+        let status = resp.status().as_u16();
+        if retries < MAX_RETRIES && is_temporary(status) {
+            // Only errors that arrive before any text are repeated, so a reply is never duplicated.
+            let wait = retry_delay(
+                resp.headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok()),
+                retries,
+            );
+            drop(resp);
+            retries += 1;
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Ok(ChatOutcome { stopped: true, retries, ..Default::default() }),
+                _ = tokio::time::sleep(wait) => {}
+            }
+            continue;
         }
-        r = rb.send() => r.map_err(net_err)?,
-    };
-    let resp = check(resp, cfg).await?;
-    drive(resp, cfg, cancel, on_token, parser, start).await
+        let resp = check(resp, cfg).await?;
+        let mut out = drive(resp, cfg, cancel, on_token, parser, start).await?;
+        out.retries = retries;
+        return Ok(out);
+    }
+}
+
+/// Most times one request is repeated after a temporary error.
+const MAX_RETRIES: u32 = 2;
+
+/// Rate limiting and temporary overload. Other 5xx errors and every 4xx are not repeated.
+fn is_temporary(status: u16) -> bool {
+    matches!(status, 429 | 502 | 503 | 504)
+}
+
+/// `Retry-After` (seconds) when the server gives one, capped at 5 s; otherwise 0.5 s, then 1.5 s.
+fn retry_delay(retry_after: Option<&str>, attempt: u32) -> Duration {
+    if let Some(secs) = retry_after.and_then(|v| v.trim().parse::<u64>().ok()) {
+        return Duration::from_secs(secs.min(5));
+    }
+    Duration::from_millis(if attempt == 0 { 500 } else { 1500 })
 }
 
 /// Non-streaming convenience: returns the full reply text.
@@ -380,7 +479,12 @@ pub async fn complete_once(c: &Client, cfg: &ProviderConfig, req: &ChatRequest) 
 }
 
 /// Embeds each input; the result has one vector per input, in order.
-pub async fn embed(c: &Client, cfg: &ProviderConfig, model: &str, inputs: &[String]) -> Result<Vec<Vec<f32>>> {
+pub async fn embed(
+    c: &Client,
+    cfg: &ProviderConfig,
+    model: &str,
+    inputs: &[String],
+) -> Result<Vec<Vec<f32>>> {
     if inputs.is_empty() {
         return Ok(vec![]);
     }
@@ -411,16 +515,25 @@ mod unit_tests {
 
     #[test]
     fn redacts_key_and_key_shaped_tokens() {
-        let s = redact("bad key sk-ABCDEFGHIJKLMNOPQRSTUV and mine hunter2xyz", Some("hunter2xyz"));
+        let s = redact(
+            "bad key sk-ABCDEFGHIJKLMNOPQRSTUV and mine hunter2xyz",
+            Some("hunter2xyz"),
+        );
         assert!(!s.contains("sk-ABCDEF"));
         assert!(!s.contains("hunter2xyz"));
         assert!(s.contains("[redacted]"));
-        assert_eq!(redact("model gpt-4o not found", None), "model gpt-4o not found");
+        assert_eq!(
+            redact("model gpt-4o not found", None),
+            "model gpt-4o not found"
+        );
     }
 
     #[test]
     fn clean_error_shapes() {
-        assert_eq!(clean_error(400, r#"{"error":{"message":"nope"}}"#, None), "nope");
+        assert_eq!(
+            clean_error(400, r#"{"error":{"message":"nope"}}"#, None),
+            "nope"
+        );
         assert_eq!(clean_error(400, r#"{"error":"plain"}"#, None), "plain");
         assert_eq!(clean_error(500, "", None), "HTTP 500");
         let long = "x ".repeat(600);
@@ -436,8 +549,16 @@ mod unit_tests {
 
     #[test]
     fn params_merge_request_wins() {
-        let preset = GenParams { temperature: Some(0.2), max_tokens: Some(100), stop: vec!["a".into()], ..Default::default() };
-        let req = GenParams { temperature: Some(0.9), ..Default::default() };
+        let preset = GenParams {
+            temperature: Some(0.2),
+            max_tokens: Some(100),
+            stop: vec!["a".into()],
+            ..Default::default()
+        };
+        let req = GenParams {
+            temperature: Some(0.9),
+            ..Default::default()
+        };
         let m = req.merged_over(&preset);
         assert_eq!(m.temperature, Some(0.9));
         assert_eq!(m.max_tokens, Some(100));
@@ -450,11 +571,16 @@ mod unit_tests {
         c.api_key = Some("topsecretvalue".into());
         c.extra_headers.insert("X-Org".into(), "orgsecret".into());
         assert!(!format!("{c:?}").contains("topsecretvalue"));
-        assert!(!serde_json::to_string(&c).unwrap().contains("topsecretvalue"));
+        assert!(!serde_json::to_string(&c)
+            .unwrap()
+            .contains("topsecretvalue"));
         let v = c.view().to_string();
         assert!(!v.contains("topsecretvalue") && !v.contains("orgsecret"));
         assert!(v.contains("\"hasApiKey\":true"));
-        let back: ProviderConfig = serde_json::from_str(r#"{"id":"a","name":"A","kind":"openai_compat","baseUrl":"http://h","apiKey":"k"}"#).unwrap();
+        let back: ProviderConfig = serde_json::from_str(
+            r#"{"id":"a","name":"A","kind":"openai_compat","baseUrl":"http://h","apiKey":"k"}"#,
+        )
+        .unwrap();
         assert_eq!(back.api_key.as_deref(), Some("k"));
         assert!(back.enabled);
         assert_eq!(ProviderConfig::presets().len(), 5);

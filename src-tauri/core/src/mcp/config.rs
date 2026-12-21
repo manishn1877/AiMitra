@@ -46,7 +46,12 @@ pub struct ServerOptions {
 
 impl Default for ServerOptions {
     fn default() -> Self {
-        Self { suppressed_tools: vec![], timeout_secs: 60, auto_start: true, tool_policies: BTreeMap::new() }
+        Self {
+            suppressed_tools: vec![],
+            timeout_secs: 60,
+            auto_start: true,
+            tool_policies: BTreeMap::new(),
+        }
     }
 }
 
@@ -66,7 +71,10 @@ where
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
             f.write_str("a map of MCP servers")
         }
-        fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> std::result::Result<Self::Value, A::Error> {
+        fn visit_map<A: MapAccess<'de>>(
+            self,
+            mut m: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
             let mut out = BTreeMap::new();
             while let Some((k, v)) = m.next_entry::<String, ServerConfig>()? {
                 if out.insert(k.clone(), v).is_some() {
@@ -82,7 +90,9 @@ where
 pub fn validate_name(name: &str) -> Result<()> {
     let ok = !name.is_empty()
         && name.len() <= MAX_NAME_LEN
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     if !ok {
         return Err(Error::Invalid(format!(
             "invalid MCP server name '{name}': use 1-{MAX_NAME_LEN} letters, digits, '_' or '-'"
@@ -100,7 +110,12 @@ fn validate_command(cmd: &str) -> Result<()> {
     if cmd.trim().is_empty() {
         return Err(Error::Invalid("MCP command is empty".into()));
     }
-    if cmd.chars().any(|c| matches!(c, ';' | '&' | '|' | '<' | '>' | '`' | '$' | '\n' | '\r' | '\0')) {
+    if cmd.chars().any(|c| {
+        matches!(
+            c,
+            ';' | '&' | '|' | '<' | '>' | '`' | '$' | '\n' | '\r' | '\0'
+        )
+    }) {
         return Err(Error::Invalid(
             "MCP command contains shell characters; put only the program in `command` and its arguments in `args`".into(),
         ));
@@ -134,14 +149,17 @@ impl ServerConfig {
             Transport::Stdio => validate_command(self.command.as_deref().unwrap_or_default())?,
             Transport::Http => {
                 let raw = self.url.as_deref().unwrap_or_default();
-                let u = url::Url::parse(raw).map_err(|e| Error::Invalid(format!("invalid MCP url: {e}")))?;
+                let u = url::Url::parse(raw)
+                    .map_err(|e| Error::Invalid(format!("invalid MCP url: {e}")))?;
                 if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
                     return Err(Error::Invalid("MCP url must be http:// or https://".into()));
                 }
             }
         }
         if self.aimitra.timeout_secs == 0 || self.aimitra.timeout_secs > 3600 {
-            return Err(Error::Invalid("timeoutSecs must be between 1 and 3600".into()));
+            return Err(Error::Invalid(
+                "timeoutSecs must be between 1 and 3600".into(),
+            ));
         }
         Ok(())
     }
@@ -153,9 +171,12 @@ impl McpConfig {
         for (name, cfg) in &self.mcp_servers {
             validate_name(name)?;
             if !seen.insert(name.to_ascii_lowercase()) {
-                return Err(Error::Invalid(format!("duplicate MCP server name '{name}' (names are case-insensitive)")));
+                return Err(Error::Invalid(format!(
+                    "duplicate MCP server name '{name}' (names are case-insensitive)"
+                )));
             }
-            cfg.validate().map_err(|e| Error::Invalid(format!("server '{name}': {e}")))?;
+            cfg.validate()
+                .map_err(|e| Error::Invalid(format!("server '{name}': {e}")))?;
         }
         Ok(())
     }
@@ -199,35 +220,62 @@ mod tests {
     fn rejects_bad_names() {
         for bad in ["", "has space", "__proto__", "a/b", &"x".repeat(41)] {
             let json = serde_json::json!({"mcpServers": {bad: {"command": "node"}}}).to_string();
-            assert!(McpConfig::from_json(&json).is_err(), "{bad:?} should be rejected");
+            assert!(
+                McpConfig::from_json(&json).is_err(),
+                "{bad:?} should be rejected"
+            );
         }
     }
 
     #[test]
     fn rejects_duplicate_names() {
-        assert!(McpConfig::from_json(r#"{"mcpServers":{"a":{"command":"x"},"a":{"command":"y"}}}"#).is_err());
-        assert!(McpConfig::from_json(r#"{"mcpServers":{"a":{"command":"x"},"A":{"command":"y"}}}"#).is_err());
+        assert!(McpConfig::from_json(
+            r#"{"mcpServers":{"a":{"command":"x"},"a":{"command":"y"}}}"#
+        )
+        .is_err());
+        assert!(McpConfig::from_json(
+            r#"{"mcpServers":{"a":{"command":"x"},"A":{"command":"y"}}}"#
+        )
+        .is_err());
     }
 
     #[test]
     fn rejects_shell_metacharacters_and_bad_urls() {
-        assert!(McpConfig::from_json(r#"{"mcpServers":{"a":{"command":"node x.js; rm -rf /"}}}"#).is_err());
+        assert!(
+            McpConfig::from_json(r#"{"mcpServers":{"a":{"command":"node x.js; rm -rf /"}}}"#)
+                .is_err()
+        );
         assert!(McpConfig::from_json(r#"{"mcpServers":{"a":{"command":"a | b"}}}"#).is_err());
-        assert!(McpConfig::from_json(r#"{"mcpServers":{"a":{"url":"file:///etc/passwd"}}}"#).is_err());
-        assert!(McpConfig::from_json(r#"{"mcpServers":{"a":{"url":"javascript:alert(1)"}}}"#).is_err());
+        assert!(
+            McpConfig::from_json(r#"{"mcpServers":{"a":{"url":"file:///etc/passwd"}}}"#).is_err()
+        );
+        assert!(
+            McpConfig::from_json(r#"{"mcpServers":{"a":{"url":"javascript:alert(1)"}}}"#).is_err()
+        );
         // Windows-style paths with spaces/parentheses are fine because no shell is used.
-        assert!(McpConfig::from_json(r#"{"mcpServers":{"a":{"command":"C:\\Program Files (x86)\\n\\node.exe"}}}"#).is_ok());
+        assert!(McpConfig::from_json(
+            r#"{"mcpServers":{"a":{"command":"C:\\Program Files (x86)\\n\\node.exe"}}}"#
+        )
+        .is_ok());
     }
 
     #[test]
     fn transport_rules() {
         let e = |j: &str| McpConfig::from_json(j).unwrap_err().to_string();
         assert!(e(r#"{"mcpServers":{"a":{"command":"x","url":"http://h"}}}"#).contains("not both"));
-        assert!(e(r#"{"mcpServers":{"a":{"url":"http://h","type":"sse"}}}"#).contains("not supported"));
+        assert!(
+            e(r#"{"mcpServers":{"a":{"url":"http://h","type":"sse"}}}"#).contains("not supported")
+        );
         assert!(e(r#"{"mcpServers":{"a":{"type":"stdio"}}}"#).contains("needs `command`"));
         assert!(e(r#"{"mcpServers":{"a":{"type":"http"}}}"#).contains("needs `url`"));
         assert!(e(r#"{"mcpServers":{"a":{}}}"#).contains("needs `command`"));
-        assert!(e(r#"{"mcpServers":{"a":{"command":"x","type":"carrier-pigeon"}}}"#).contains("unknown"));
-        assert!(e(r#"{"mcpServers":{"a":{"command":"x","aimitra":{"timeoutSecs":0}}}}"#).contains("timeoutSecs"));
+        assert!(
+            e(r#"{"mcpServers":{"a":{"command":"x","type":"carrier-pigeon"}}}"#)
+                .contains("unknown")
+        );
+        assert!(
+            e(r#"{"mcpServers":{"a":{"command":"x","aimitra":{"timeoutSecs":0}}}}"#)
+                .contains("timeoutSecs")
+        );
     }
 }

@@ -5,6 +5,7 @@ import { useConvStore } from '../lib/convStore'
 import { useModelStore } from '../lib/modelStore'
 import { formatRef } from '../lib/modelRef'
 import { usePrefs } from '../lib/prefs'
+import { SkillsSection } from './SkillsSection'
 import { Card, ErrorLine, Field, inputCls, Page, msg } from './ui'
 
 interface Form {
@@ -121,6 +122,8 @@ export function PersonasPanel() {
           <div className="flex justify-end gap-2"><button type="button" className="btn-ghost px-3 py-1.5 text-sm" onClick={() => setForm(null)}>Cancel</button><button type="button" className="btn-primary px-4 py-1.5 text-sm" disabled={!form.name.trim()} onClick={() => void save()}>Save persona</button></div>
         </Card>
       )}
+
+      <SkillsSection />
 
       <h3 className="pt-4 font-semibold">Semantic search</h3>
       <Card>

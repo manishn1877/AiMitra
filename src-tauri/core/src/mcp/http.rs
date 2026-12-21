@@ -25,13 +25,18 @@ impl HttpConn {
     pub fn new(url: &str, headers: &BTreeMap<String, String>) -> Result<Self> {
         let mut map = HeaderMap::new();
         for (k, v) in headers {
-            let name = HeaderName::from_bytes(k.as_bytes()).map_err(|_| Error::Invalid(format!("bad header name '{k}'")))?;
-            let mut val = HeaderValue::from_str(v).map_err(|_| Error::Invalid(format!("bad value for header '{k}'")))?;
+            let name = HeaderName::from_bytes(k.as_bytes())
+                .map_err(|_| Error::Invalid(format!("bad header name '{k}'")))?;
+            let mut val = HeaderValue::from_str(v)
+                .map_err(|_| Error::Invalid(format!("bad value for header '{k}'")))?;
             val.set_sensitive(true);
             map.insert(name, val);
         }
         Ok(Self {
-            client: reqwest::Client::builder().connect_timeout(Duration::from_secs(10)).build().map_err(Error::from)?,
+            client: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .build()
+                .map_err(Error::from)?,
             url: url.to_string(),
             headers: map,
             session: Mutex::new(None),
@@ -51,13 +56,21 @@ impl HttpConn {
             rb = rb.header("Mcp-Session-Id", s);
         }
         let resp = rb.send().await?;
-        if let Some(s) = resp.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()) {
+        if let Some(s) = resp
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|v| v.to_str().ok())
+        {
             *self.session.lock() = Some(s.to_string());
         }
         let status = resp.status();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
-            return Err(Error::Other(format!("MCP HTTP {}: {}", status.as_u16(), super::log::truncate(&body, 300))));
+            return Err(Error::Other(format!(
+                "MCP HTTP {}: {}",
+                status.as_u16(),
+                super::log::truncate(&body, 300)
+            )));
         }
         Ok(resp)
     }
@@ -69,7 +82,10 @@ impl HttpConn {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|c| c.starts_with("text/event-stream"));
         if !is_sse {
-            let v: Value = resp.json().await.map_err(|e| Error::Other(format!("bad MCP response: {}", e.without_url())))?;
+            let v: Value = resp
+                .json()
+                .await
+                .map_err(|e| Error::Other(format!("bad MCP response: {}", e.without_url())))?;
             return match jsonrpc::classify(&v) {
                 Incoming::Response { outcome, .. } => outcome,
                 _ => Err(Error::Other("unexpected MCP response".into())),
@@ -102,24 +118,39 @@ impl HttpConn {
         Err(Error::Other("MCP stream ended without a response".into()))
     }
 
-    pub async fn request(&self, method: &str, params: Option<Value>, timeout: Duration) -> Result<Value> {
+    pub async fn request(
+        &self,
+        method: &str,
+        params: Option<Value>,
+        timeout: Duration,
+    ) -> Result<Value> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let body = jsonrpc::request(id, method, params);
         let work = async {
             let resp = self.post(&body).await?;
             Self::read_response(resp, id).await
         };
-        tokio::time::timeout(timeout, work).await.unwrap_or_else(|_| Err(timed_out(method)))
+        tokio::time::timeout(timeout, work)
+            .await
+            .unwrap_or_else(|_| Err(timed_out(method)))
     }
 
     pub async fn notify(&self, method: &str, params: Option<Value>) -> Result<()> {
-        self.post(&jsonrpc::notification(method, params)).await.map(|_| ())
+        self.post(&jsonrpc::notification(method, params))
+            .await
+            .map(|_| ())
     }
 
     pub async fn close(&self) {
         let session = self.session.lock().take();
         if let Some(s) = session {
-            let _ = self.client.delete(&self.url).headers(self.headers.clone()).header("Mcp-Session-Id", s).send().await;
+            let _ = self
+                .client
+                .delete(&self.url)
+                .headers(self.headers.clone())
+                .header("Mcp-Session-Id", s)
+                .send()
+                .await;
         }
     }
 }

@@ -32,12 +32,19 @@ pub struct PromptInputs<'a> {
 /// Replaces `{{date}}`, `{{time}}`, `{{datetime}}` in system prompts.
 pub fn expand_variables(text: &str, now: &str) -> String {
     let (date, time) = now.split_once(' ').unwrap_or((now, ""));
-    text.replace("{{datetime}}", now).replace("{{date}}", date).replace("{{time}}", time)
+    text.replace("{{datetime}}", now)
+        .replace("{{date}}", date)
+        .replace("{{time}}", time)
 }
 
 fn attachments_text(meta: &Value) -> String {
     let mut out = String::new();
-    for a in meta.get("attachments").and_then(Value::as_array).into_iter().flatten() {
+    for a in meta
+        .get("attachments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let name = a.get("name").and_then(Value::as_str).unwrap_or("file");
         let text = a.get("text").and_then(Value::as_str).unwrap_or("");
         if !text.is_empty() {
@@ -52,7 +59,12 @@ fn images_of(meta: &Value) -> Vec<ImageData> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|i| Some(ImageData { mime: i.get("mime")?.as_str()?.to_string(), base64: i.get("base64")?.as_str()?.to_string() }))
+        .filter_map(|i| {
+            Some(ImageData {
+                mime: i.get("mime")?.as_str()?.to_string(),
+                base64: i.get("base64")?.as_str()?.to_string(),
+            })
+        })
         .collect()
 }
 
@@ -66,13 +78,29 @@ fn to_chat(m: &Message) -> Option<ChatMessage> {
     if role == Role::User {
         content.push_str(&attachments_text(&m.meta));
     }
-    Some(ChatMessage { role, content, images: if role == Role::User { images_of(&m.meta) } else { vec![] } })
+    Some(ChatMessage {
+        role,
+        content,
+        images: if role == Role::User {
+            images_of(&m.meta)
+        } else {
+            vec![]
+        },
+    })
 }
 
 pub fn system_prompt(i: &PromptInputs) -> String {
-    let base = i.persona_prompt.map(str::trim).filter(|p| !p.is_empty()).unwrap_or(DEFAULT_SYSTEM_PROMPT);
+    let base = i
+        .persona_prompt
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .unwrap_or(DEFAULT_SYSTEM_PROMPT);
     let mut s = expand_variables(base, i.now);
-    if let Some(c) = i.custom_instructions.map(str::trim).filter(|c| !c.is_empty()) {
+    if let Some(c) = i
+        .custom_instructions
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
         s.push_str("\n\nThe user's standing instructions:\n");
         s.push_str(&expand_variables(c, i.now));
     }
@@ -119,7 +147,10 @@ pub fn build_messages(i: &PromptInputs) -> Vec<ChatMessage> {
         let len = m.content.chars().count();
         if n == 0 && len > budget {
             let head: String = m.content.chars().take(budget).collect();
-            kept.push(ChatMessage { content: format!("{head}\n[... cut to fit the model's context window]"), ..m });
+            kept.push(ChatMessage {
+                content: format!("{head}\n[... cut to fit the model's context window]"),
+                ..m
+            });
             budget = 0;
             continue;
         }
@@ -156,7 +187,10 @@ pub fn after_watermark<'a>(path: &'a [Message], upto: Option<&str>) -> &'a [Mess
 
 /// Prompt asking the model to compact `transcript` (older turns) into a summary.
 pub fn summary_request(previous_summary: Option<&str>, transcript: &str) -> Vec<ChatMessage> {
-    let prev = previous_summary.filter(|p| !p.trim().is_empty()).map(|p| format!("Existing summary:\n{p}\n\n")).unwrap_or_default();
+    let prev = previous_summary
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| format!("Existing summary:\n{p}\n\n"))
+        .unwrap_or_default();
     vec![
         ChatMessage::system("You compress conversations. Write a faithful, compact summary that preserves decisions, facts, names, code identifiers, open questions and the user's preferences. No preamble."),
         ChatMessage::user(format!("{prev}New conversation turns to fold in:\n{transcript}\n\nWrite the updated summary.")),
@@ -169,10 +203,28 @@ mod tests {
     use serde_json::json;
 
     fn msg(id: &str, role: &str, content: &str) -> Message {
-        Message { id: id.into(), conversation_id: "c".into(), parent_id: None, role: role.into(), content: content.into(), model: None, created_at: 0, meta: json!({}) }
+        Message {
+            id: id.into(),
+            conversation_id: "c".into(),
+            parent_id: None,
+            role: role.into(),
+            content: content.into(),
+            model: None,
+            created_at: 0,
+            meta: json!({}),
+        }
     }
     fn inputs<'a>(h: &'a [Message]) -> PromptInputs<'a> {
-        PromptInputs { persona_prompt: None, custom_instructions: None, memory_block: "", doc_context: None, summary: None, history: h, char_budget: 100_000, now: "2026-12-19 10:30" }
+        PromptInputs {
+            persona_prompt: None,
+            custom_instructions: None,
+            memory_block: "",
+            doc_context: None,
+            summary: None,
+            history: h,
+            char_budget: 100_000,
+            now: "2026-12-19 10:30",
+        }
     }
 
     #[test]
@@ -202,15 +254,19 @@ mod tests {
         m.meta = json!({"attachments":[{"name":"a.py","text":"print(1)"}], "images":[{"mime":"image/png","base64":"QQ=="}]});
         let out = build_messages(&inputs(std::slice::from_ref(&m)));
         assert_eq!(out.len(), 2);
-        assert!(out[1].content.contains("[Attached file: a.py]") && out[1].content.contains("print(1)"));
+        assert!(
+            out[1].content.contains("[Attached file: a.py]") && out[1].content.contains("print(1)")
+        );
         assert_eq!(out[1].images.len(), 1);
     }
 
     #[test]
     fn trims_oldest_whole_turns_and_starts_with_user() {
         let h = vec![
-            msg("1", "user", &"a".repeat(400)), msg("2", "assistant", &"b".repeat(400)),
-            msg("3", "user", &"c".repeat(400)), msg("4", "assistant", &"d".repeat(400)),
+            msg("1", "user", &"a".repeat(400)),
+            msg("2", "assistant", &"b".repeat(400)),
+            msg("3", "user", &"c".repeat(400)),
+            msg("4", "assistant", &"d".repeat(400)),
             msg("5", "user", "final question"),
         ];
         let mut i = inputs(&h);
@@ -235,7 +291,11 @@ mod tests {
 
     #[test]
     fn consecutive_roles_are_merged_and_tool_roles_skipped() {
-        let h = vec![msg("1", "user", "first"), msg("2", "tool", "ignored"), msg("3", "user", "second")];
+        let h = vec![
+            msg("1", "user", "first"),
+            msg("2", "tool", "ignored"),
+            msg("3", "user", "second"),
+        ];
         let out = build_messages(&inputs(&h));
         assert_eq!(out.len(), 2);
         assert_eq!(out[1].content, "first\n\nsecond");
@@ -243,9 +303,17 @@ mod tests {
 
     #[test]
     fn watermark_and_budget_helpers() {
-        let h = vec![msg("1", "user", "a"), msg("2", "assistant", "b"), msg("3", "user", "c")];
+        let h = vec![
+            msg("1", "user", "a"),
+            msg("2", "assistant", "b"),
+            msg("3", "user", "c"),
+        ];
         assert_eq!(after_watermark(&h, Some("2")).len(), 1);
-        assert_eq!(after_watermark(&h, Some("zzz")).len(), 3, "unknown watermark (other branch) is ignored");
+        assert_eq!(
+            after_watermark(&h, Some("zzz")).len(),
+            3,
+            "unknown watermark (other branch) is ignored"
+        );
         assert_eq!(after_watermark(&h, None).len(), 3);
         assert_eq!(char_budget_for_context(4096), 4096 * 3 * 65 / 100);
         assert_eq!(char_budget_for_context(0), 12_000);

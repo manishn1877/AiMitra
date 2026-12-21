@@ -123,7 +123,9 @@ fn filters(q: &SearchQuery, mut params: Vec<String>) -> (String, Vec<String>) {
 const CANDIDATES: usize = 100;
 
 fn keyword_ids(conn: &Connection, q: &SearchQuery) -> Result<Vec<i64>> {
-    let Some(m) = fts_query(&q.text) else { return Ok(vec![]) };
+    let Some(m) = fts_query(&q.text) else {
+        return Ok(vec![]);
+    };
     let (f, params) = filters(q, vec![m]);
     let sql = format!(
         "SELECT c.id FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid
@@ -136,14 +138,18 @@ fn keyword_ids(conn: &Connection, q: &SearchQuery) -> Result<Vec<i64>> {
 }
 
 fn vector_ids(conn: &Connection, q: &SearchQuery) -> Result<Vec<(i64, f32)>> {
-    let (Some(emb), Some(model)) = (&q.embedding, &q.embedding_model) else { return Ok(vec![]) };
+    let (Some(emb), Some(model)) = (&q.embedding, &q.embedding_model) else {
+        return Ok(vec![]);
+    };
     let (f, params) = filters(q, vec![model.clone()]);
     let sql = format!(
         "SELECT v.chunk_id, v.vec FROM chunk_vectors v JOIN chunks c ON c.id=v.chunk_id
          JOIN documents d ON d.id=c.document_id WHERE v.model=?{f}"
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params_from_iter(params), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?;
+    let rows = stmt.query_map(params_from_iter(params), |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?))
+    })?;
     let mut scored: Vec<(i64, f32)> = Vec::new();
     for row in rows {
         let (id, blob) = row?;
@@ -182,18 +188,30 @@ fn load_hit(conn: &Connection, id: i64, score: f32) -> Result<(Hit, String)> {
 
 pub fn search(conn: &Connection, q: &SearchQuery) -> Result<Vec<Hit>> {
     let top_k = q.top_k.clamp(1, 50);
-    let use_vec = q.mode != SearchMode::Keyword && q.embedding.is_some() && q.embedding_model.is_some();
+    let use_vec =
+        q.mode != SearchMode::Keyword && q.embedding.is_some() && q.embedding_model.is_some();
     let use_kw = q.mode != SearchMode::Vector || !use_vec;
 
-    let kw = if use_kw { keyword_ids(conn, q)? } else { vec![] };
-    let vec = if use_vec { vector_ids(conn, q)? } else { vec![] };
+    let kw = if use_kw {
+        keyword_ids(conn, q)?
+    } else {
+        vec![]
+    };
+    let vec = if use_vec {
+        vector_ids(conn, q)?
+    } else {
+        vec![]
+    };
 
     // (chunk id, score)
     let ranked: Vec<(i64, f32)> = if use_vec && !use_kw {
         vec.clone()
     } else {
         let w = q.hybrid_weight.clamp(0.0, 1.0);
-        let lists = vec![(1.0 - w, kw.clone()), (w, vec.iter().map(|(i, _)| *i).collect::<Vec<_>>())];
+        let lists = vec![
+            (1.0 - w, kw.clone()),
+            (w, vec.iter().map(|(i, _)| *i).collect::<Vec<_>>()),
+        ];
         let fused = rrf(&lists, 60.0);
         let best = fused.first().map(|f| f.1).unwrap_or(1.0).max(f32::EPSILON);
         fused.into_iter().map(|(i, s)| (i, s / best)).collect()
@@ -224,7 +242,10 @@ pub fn build_context(hits: &[Hit], citations: &mut BTreeMap<String, u32>) -> (St
         let id = *citations.entry(h.document_id.clone()).or_insert(next);
         let title = h.document_title.replace('"', "'");
         let page = h.page.map(|p| format!(" page=\"{p}\"")).unwrap_or_default();
-        out.push_str(&format!("<source id=\"{id}\" title=\"{title}\"{page}>\n{}\n</source>\n", h.text));
+        out.push_str(&format!(
+            "<source id=\"{id}\" title=\"{title}\"{page}>\n{}\n</source>\n",
+            h.text
+        ));
         if !by_doc.contains_key(&h.document_id) {
             by_doc.insert(h.document_id.clone(), sources.len());
             sources.push(Source {
@@ -276,7 +297,10 @@ pub fn parse_citations(answer: &str) -> Vec<u32> {
 /// summarise each segment, then summarise the summaries.
 pub fn map_reduce_plan(text: &str, budget_chars: usize) -> Vec<String> {
     let size = budget_chars.max(200);
-    split_text(text, ChunkOptions { size, overlap: 0 }).into_iter().map(|(_, t)| t).collect()
+    split_text(text, ChunkOptions { size, overlap: 0 })
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect()
 }
 
 #[cfg(test)]
@@ -287,21 +311,57 @@ mod tests {
 
     fn seed(conn: &Connection) {
         let o = IngestOptions::default();
-        ingest_text(conn, "Rust book", "Ownership and borrowing keep Rust memory safe without a garbage collector.", "global", &o).unwrap();
-        ingest_text(conn, "Cooking", "Simmer the tomato sauce slowly with basil and garlic.", "global", &o).unwrap();
-        ingest_text(conn, "Project doc", "The deployment pipeline uses Docker containers.", "proj-1", &o).unwrap();
+        ingest_text(
+            conn,
+            "Rust book",
+            "Ownership and borrowing keep Rust memory safe without a garbage collector.",
+            "global",
+            &o,
+        )
+        .unwrap();
+        ingest_text(
+            conn,
+            "Cooking",
+            "Simmer the tomato sauce slowly with basil and garlic.",
+            "global",
+            &o,
+        )
+        .unwrap();
+        ingest_text(
+            conn,
+            "Project doc",
+            "The deployment pipeline uses Docker containers.",
+            "proj-1",
+            &o,
+        )
+        .unwrap();
     }
 
     #[test]
     fn keyword_search_ranks_and_filters_scope() {
         let conn = test_conn();
         seed(&conn);
-        let q = SearchQuery { text: "how does borrowing work".into(), mode: SearchMode::Keyword, ..Default::default() };
+        let q = SearchQuery {
+            text: "how does borrowing work".into(),
+            mode: SearchMode::Keyword,
+            ..Default::default()
+        };
         let hits = search(&conn, &q).unwrap();
         assert_eq!(hits[0].document_title, "Rust book");
-        let q = SearchQuery { text: "docker".into(), scopes: vec!["global".into()], ..Default::default() };
-        assert!(search(&conn, &q).unwrap().is_empty(), "other scope must not leak");
-        let q = SearchQuery { text: "docker".into(), scopes: vec!["proj-1".into()], ..Default::default() };
+        let q = SearchQuery {
+            text: "docker".into(),
+            scopes: vec!["global".into()],
+            ..Default::default()
+        };
+        assert!(
+            search(&conn, &q).unwrap().is_empty(),
+            "other scope must not leak"
+        );
+        let q = SearchQuery {
+            text: "docker".into(),
+            scopes: vec!["proj-1".into()],
+            ..Default::default()
+        };
         assert_eq!(search(&conn, &q).unwrap().len(), 1);
     }
 
@@ -309,32 +369,90 @@ mod tests {
     fn hostile_query_text_is_safe() {
         let conn = test_conn();
         seed(&conn);
-        for t in ["\"", "*", "NEAR(", "a AND", "-x", "col:foo", "'; DROP TABLE chunks;--", "", "   "] {
-            let q = SearchQuery { text: t.into(), ..Default::default() };
+        for t in [
+            "\"",
+            "*",
+            "NEAR(",
+            "a AND",
+            "-x",
+            "col:foo",
+            "'; DROP TABLE chunks;--",
+            "",
+            "   ",
+        ] {
+            let q = SearchQuery {
+                text: t.into(),
+                ..Default::default()
+            };
             assert!(search(&conn, &q).is_ok(), "query {t:?} must not error");
         }
         assert_eq!(fts_query("***"), None);
-        assert_eq!(fts_query("Hello, hello World").unwrap(), "\"hello\" OR \"world\"");
+        assert_eq!(
+            fts_query("Hello, hello World").unwrap(),
+            "\"hello\" OR \"world\""
+        );
     }
 
     #[test]
     fn vector_and_hybrid_use_embeddings_when_present() {
         let conn = test_conn();
         seed(&conn);
-        let ids: Vec<i64> = conn.prepare("SELECT id FROM chunks ORDER BY id").unwrap()
-            .query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM chunks ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
         // chunk 2 (cooking) is "semantically" closest to the query vector although it shares no words
-        set_chunk_embeddings(&conn, "m", &[(ids[0], vec![1.0, 0.0]), (ids[1], vec![0.0, 1.0]), (ids[2], vec![0.7, 0.7])]).unwrap();
-        let base = SearchQuery { text: "dinner recipe".into(), embedding: Some(vec![0.0, 1.0]), embedding_model: Some("m".into()), ..Default::default() };
-        let v = search(&conn, &SearchQuery { mode: SearchMode::Vector, ..base.clone() }).unwrap();
+        set_chunk_embeddings(
+            &conn,
+            "m",
+            &[
+                (ids[0], vec![1.0, 0.0]),
+                (ids[1], vec![0.0, 1.0]),
+                (ids[2], vec![0.7, 0.7]),
+            ],
+        )
+        .unwrap();
+        let base = SearchQuery {
+            text: "dinner recipe".into(),
+            embedding: Some(vec![0.0, 1.0]),
+            embedding_model: Some("m".into()),
+            ..Default::default()
+        };
+        let v = search(
+            &conn,
+            &SearchQuery {
+                mode: SearchMode::Vector,
+                ..base.clone()
+            },
+        )
+        .unwrap();
         assert_eq!(v[0].document_title, "Cooking");
         assert!((v[0].score - 1.0).abs() < 1e-5);
         let h = search(&conn, &base).unwrap();
         assert_eq!(h[0].document_title, "Cooking");
-        let strict = search(&conn, &SearchQuery { mode: SearchMode::Vector, min_score: 0.9, ..base.clone() }).unwrap();
+        let strict = search(
+            &conn,
+            &SearchQuery {
+                mode: SearchMode::Vector,
+                min_score: 0.9,
+                ..base.clone()
+            },
+        )
+        .unwrap();
         assert_eq!(strict.len(), 1);
         // a different embedding model never mixes in
-        let other = search(&conn, &SearchQuery { mode: SearchMode::Vector, embedding_model: Some("zzz".into()), ..base }).unwrap();
+        let other = search(
+            &conn,
+            &SearchQuery {
+                mode: SearchMode::Vector,
+                embedding_model: Some("zzz".into()),
+                ..base
+            },
+        )
+        .unwrap();
         assert!(other.is_empty());
     }
 
@@ -343,20 +461,41 @@ mod tests {
         let conn = test_conn();
         seed(&conn);
         let mut map = BTreeMap::new();
-        let a = search(&conn, &SearchQuery { text: "tomato basil".into(), ..Default::default() }).unwrap();
+        let a = search(
+            &conn,
+            &SearchQuery {
+                text: "tomato basil".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let (ctx, src) = build_context(&a, &mut map);
         assert!(ctx.contains("<source id=\"1\" title=\"Cooking\">"));
         assert_eq!(src[0].id, 1);
-        let b = search(&conn, &SearchQuery { text: "borrowing docker tomato".into(), top_k: 6, ..Default::default() }).unwrap();
+        let b = search(
+            &conn,
+            &SearchQuery {
+                text: "borrowing docker tomato".into(),
+                top_k: 6,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let (_, src2) = build_context(&b, &mut map);
         let cooking = src2.iter().find(|s| s.title == "Cooking").unwrap();
         assert_eq!(cooking.id, 1, "same document keeps its number");
-        assert!(src2.iter().filter(|s| s.title != "Cooking").all(|s| s.id >= 2));
+        assert!(src2
+            .iter()
+            .filter(|s| s.title != "Cooking")
+            .all(|s| s.id >= 2));
     }
 
     #[test]
     fn parse_citations_and_plan() {
-        assert_eq!(parse_citations("see [2] and [1][3#4], not [x] or [ 5 ] or [7"), vec![1, 2, 3]);
+        assert_eq!(
+            parse_citations("see [2] and [1][3#4], not [x] or [ 5 ] or [7"),
+            vec![1, 2, 3]
+        );
         let text = "para one.\n\n".repeat(200);
         let plan = map_reduce_plan(&text, 500);
         assert!(plan.len() > 2 && plan.iter().all(|p| p.chars().count() <= 500));

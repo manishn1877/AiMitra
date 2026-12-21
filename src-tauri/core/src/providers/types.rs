@@ -91,11 +91,36 @@ impl ProviderConfig {
     /// Suggested connections (disabled until the user enables them, except local ones).
     pub fn presets() -> Vec<ProviderConfig> {
         let mut out = vec![
-            Self::new("ollama", "Ollama", ProviderKind::Ollama, "http://127.0.0.1:11434"),
-            Self::new("lmstudio", "LM Studio", ProviderKind::OpenAiCompat, "http://127.0.0.1:1234/v1"),
-            Self::new("openai", "OpenAI", ProviderKind::OpenAiCompat, "https://api.openai.com/v1"),
-            Self::new("anthropic", "Anthropic", ProviderKind::Anthropic, "https://api.anthropic.com"),
-            Self::new("gemini", "Google Gemini", ProviderKind::Gemini, "https://generativelanguage.googleapis.com"),
+            Self::new(
+                "ollama",
+                "Ollama",
+                ProviderKind::Ollama,
+                "http://127.0.0.1:11434",
+            ),
+            Self::new(
+                "lmstudio",
+                "LM Studio",
+                ProviderKind::OpenAiCompat,
+                "http://127.0.0.1:1234/v1",
+            ),
+            Self::new(
+                "openai",
+                "OpenAI",
+                ProviderKind::OpenAiCompat,
+                "https://api.openai.com/v1",
+            ),
+            Self::new(
+                "anthropic",
+                "Anthropic",
+                ProviderKind::Anthropic,
+                "https://api.anthropic.com",
+            ),
+            Self::new(
+                "gemini",
+                "Google Gemini",
+                ProviderKind::Gemini,
+                "https://generativelanguage.googleapis.com",
+            ),
         ];
         for p in out.iter_mut().filter(|p| !p.base_url.contains("127.0.0.1")) {
             p.enabled = false; // cloud providers stay off until a key is added
@@ -130,7 +155,11 @@ pub struct ChatMessage {
 
 impl ChatMessage {
     pub fn new(role: Role, content: impl Into<String>) -> Self {
-        Self { role, content: content.into(), images: vec![] }
+        Self {
+            role,
+            content: content.into(),
+            images: vec![],
+        }
     }
     pub fn system(c: impl Into<String>) -> Self {
         Self::new(Role::System, c)
@@ -163,7 +192,11 @@ impl GenParams {
             temperature: self.temperature.or(base.temperature),
             top_p: self.top_p.or(base.top_p),
             max_tokens: self.max_tokens.or(base.max_tokens),
-            stop: if self.stop.is_empty() { base.stop.clone() } else { self.stop.clone() },
+            stop: if self.stop.is_empty() {
+                base.stop.clone()
+            } else {
+                self.stop.clone()
+            },
             seed: self.seed.or(base.seed),
             top_k: self.top_k.or(base.top_k),
             presence_penalty: self.presence_penalty.or(base.presence_penalty),
@@ -210,4 +243,10 @@ pub struct ChatOutcome {
     pub duration_ms: u64,
     pub tokens_per_second: Option<f32>,
     pub stopped: bool,
+    /// Milliseconds from sending the request to the first piece of text.
+    #[serde(default)]
+    pub first_token_ms: Option<u64>,
+    /// How many times the request was repeated after a temporary provider error.
+    #[serde(default)]
+    pub retries: u32,
 }

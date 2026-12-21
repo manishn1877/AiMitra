@@ -68,7 +68,7 @@ export function ComparePanel() {
               <Card key={r} className="min-w-0">
                 <p className="mb-2 text-sm font-semibold">{ref.model} <span className="font-normal text-slate-500">· {names[ref.providerId] ?? ref.providerId}</span></p>
                 {res?.error ? <p className="text-sm text-red-600">{res.error}</p> : <MessageContent content={res?.outcome?.text ?? texts[i] ?? ''} />}
-                {res?.outcome && <p className="mt-2 text-[11px] text-slate-500">{(res.outcome.durationMs / 1000).toFixed(1)} s{res.outcome.tokensPerSecond ? ` · ${res.outcome.tokensPerSecond.toFixed(1)} tok/s` : ''}{res.outcome.completionTokens ? ` · ${res.outcome.completionTokens} tokens` : ''}</p>}
+                {res?.outcome && <p className="mt-2 text-[11px] text-slate-500">{(res.outcome.durationMs / 1000).toFixed(1)} s{res.outcome.tokensPerSecond ? ` · ${res.outcome.tokensPerSecond.toFixed(1)} tok/s` : ''}{res.outcome.firstTokenMs ? ` · first token ${(res.outcome.firstTokenMs / 1000).toFixed(1)} s` : ''}{res.outcome.completionTokens ? ` · ${res.outcome.completionTokens} tokens` : ''}</p>}
               </Card>
             )
           })}

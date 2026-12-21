@@ -64,7 +64,10 @@ pub fn args_hash(v: &Value) -> String {
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 pub struct Tickets<T = ()> {
@@ -73,7 +76,9 @@ pub struct Tickets<T = ()> {
 
 impl<T> Default for Tickets<T> {
     fn default() -> Self {
-        Self { inner: Mutex::new(HashMap::new()) }
+        Self {
+            inner: Mutex::new(HashMap::new()),
+        }
     }
 }
 
@@ -82,21 +87,49 @@ impl<T> Tickets<T> {
         Self::default()
     }
 
-    pub fn issue(&self, tool: &str, args: &Value, run: Option<&str>, ttl_ms: i64, payload: T) -> String {
+    pub fn issue(
+        &self,
+        tool: &str,
+        args: &Value,
+        run: Option<&str>,
+        ttl_ms: i64,
+        payload: T,
+    ) -> String {
         self.issue_at(now_ms(), tool, args, run, ttl_ms, payload)
     }
 
-    pub fn issue_at(&self, now: i64, tool: &str, args: &Value, run: Option<&str>, ttl_ms: i64, payload: T) -> String {
+    pub fn issue_at(
+        &self,
+        now: i64,
+        tool: &str,
+        args: &Value,
+        run: Option<&str>,
+        ttl_ms: i64,
+        payload: T,
+    ) -> String {
         let id = uuid::Uuid::new_v4().to_string();
         let mut m = self.inner.lock();
         m.retain(|_, t| t.expires_ms > now);
         while m.len() >= MAX_TICKETS {
-            let Some(oldest) = m.iter().min_by_key(|(_, t)| t.issued_ms).map(|(k, _)| k.clone()) else { break };
+            let Some(oldest) = m
+                .iter()
+                .min_by_key(|(_, t)| t.issued_ms)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
             m.remove(&oldest);
         }
         m.insert(
             id.clone(),
-            Ticket { tool: tool.into(), args_hash: args_hash(args), run: run.map(Into::into), expires_ms: now + ttl_ms, issued_ms: now, payload },
+            Ticket {
+                tool: tool.into(),
+                args_hash: args_hash(args),
+                run: run.map(Into::into),
+                expires_ms: now + ttl_ms,
+                issued_ms: now,
+                payload,
+            },
         );
         id
     }
@@ -106,13 +139,24 @@ impl<T> Tickets<T> {
     }
 
     /// Consumes the ticket. Any mismatch or expiry also removes it.
-    pub fn redeem_at(&self, now: i64, id: &str, tool: &str, args: &Value, run: Option<&str>) -> Result<T> {
-        let t = self.inner.lock().remove(id).ok_or_else(|| Error::Invalid("this approval is missing, already used or revoked".into()))?;
+    pub fn redeem_at(
+        &self,
+        now: i64,
+        id: &str,
+        tool: &str,
+        args: &Value,
+        run: Option<&str>,
+    ) -> Result<T> {
+        let t = self.inner.lock().remove(id).ok_or_else(|| {
+            Error::Invalid("this approval is missing, already used or revoked".into())
+        })?;
         if t.expires_ms <= now {
             return Err(Error::Invalid("this approval has expired".into()));
         }
         if t.tool != tool || t.args_hash != args_hash(args) || t.run.as_deref() != run {
-            return Err(Error::Invalid("this approval was given for a different action".into()));
+            return Err(Error::Invalid(
+                "this approval was given for a different action".into(),
+            ));
         }
         Ok(t.payload)
     }
@@ -148,9 +192,15 @@ mod tests {
 
     #[test]
     fn hash_ignores_key_order_but_not_values() {
-        assert_eq!(args_hash(&json!({"a":1,"b":[1,2],"c":{"x":1,"y":2}})), args_hash(&json!({"c":{"y":2,"x":1},"b":[1,2],"a":1})));
+        assert_eq!(
+            args_hash(&json!({"a":1,"b":[1,2],"c":{"x":1,"y":2}})),
+            args_hash(&json!({"c":{"y":2,"x":1},"b":[1,2],"a":1}))
+        );
         assert_ne!(args_hash(&json!({"a":1})), args_hash(&json!({"a":2})));
-        assert_ne!(args_hash(&json!({"a":[1,2]})), args_hash(&json!({"a":[2,1]})));
+        assert_ne!(
+            args_hash(&json!({"a":[1,2]})),
+            args_hash(&json!({"a":[2,1]}))
+        );
         assert_ne!(args_hash(&json!({"a":"1"})), args_hash(&json!({"a":1})));
     }
 
@@ -159,7 +209,10 @@ mod tests {
         let t: Tickets<&str> = Tickets::new();
         let args = json!({"url":"https://example.com"});
         let id = t.issue("web_fetch", &args, Some("run1"), 60_000, "payload");
-        assert_eq!(t.redeem(&id, "web_fetch", &args, Some("run1")).unwrap(), "payload");
+        assert_eq!(
+            t.redeem(&id, "web_fetch", &args, Some("run1")).unwrap(),
+            "payload"
+        );
         // The same approval cannot be replayed.
         assert!(t.redeem(&id, "web_fetch", &args, Some("run1")).is_err());
     }
@@ -170,13 +223,20 @@ mod tests {
         let args = json!({"url":"https://a.example"});
         for (tool, a, run) in [
             ("write_file", args.clone(), Some("r")),
-            ("web_fetch", json!({"url":"https://evil.example"}), Some("r")),
+            (
+                "web_fetch",
+                json!({"url":"https://evil.example"}),
+                Some("r"),
+            ),
             ("web_fetch", args.clone(), Some("other-run")),
             ("web_fetch", args.clone(), None),
         ] {
             let id = t.issue("web_fetch", &args, Some("r"), 60_000, ());
             assert!(t.redeem(&id, tool, &a, run).is_err(), "{tool} {a} {run:?}");
-            assert!(t.redeem(&id, "web_fetch", &args, Some("r")).is_err(), "must be burned after a failed check");
+            assert!(
+                t.redeem(&id, "web_fetch", &args, Some("r")).is_err(),
+                "must be burned after a failed check"
+            );
         }
         assert!(t.is_empty());
     }
@@ -186,10 +246,15 @@ mod tests {
         let t: Tickets = Tickets::new();
         let args = json!({});
         let id = t.issue_at(1_000, "x", &args, None, 500, ());
-        assert!(t.redeem_at(1_500, &id, "x", &args, None).is_err(), "expires exactly at the deadline");
+        assert!(
+            t.redeem_at(1_500, &id, "x", &args, None).is_err(),
+            "expires exactly at the deadline"
+        );
         let id = t.issue_at(1_000, "x", &args, None, 500, ());
         assert!(t.redeem_at(1_499, &id, "x", &args, None).is_ok());
-        assert!(t.redeem("00000000-0000-0000-0000-000000000000", "x", &args, None).is_err());
+        assert!(t
+            .redeem("00000000-0000-0000-0000-000000000000", "x", &args, None)
+            .is_err());
         let id = t.issue("x", &args, Some("r"), 60_000, ());
         assert!(t.revoke(&id));
         assert!(t.redeem(&id, "x", &args, Some("r")).is_err());

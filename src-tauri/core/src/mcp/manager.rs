@@ -11,7 +11,9 @@ use serde_json::Value;
 use super::client::{Client, RawTool};
 use super::config::{McpConfig, Transport};
 use super::log::{LogDecision, ToolLog};
-use super::policy::{classify, effective_policy, ApprovalDecision, ApprovalRequest, Approver, Risk, ToolPolicy};
+use super::policy::{
+    classify, effective_policy, ApprovalDecision, ApprovalRequest, Approver, Risk, ToolPolicy,
+};
 use super::result::ToolResult;
 use crate::{Error, Result};
 
@@ -66,7 +68,15 @@ pub struct McpManager {
 }
 
 fn sanitize(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// Model-facing names for `(server, tool)` pairs; collisions get `_2`, `_3`, ... suffixes.
@@ -89,7 +99,11 @@ pub fn assign_qualified_names(pairs: &[(String, String)]) -> Vec<String> {
 
 impl McpManager {
     pub fn new(config: McpConfig, log: Arc<ToolLog>) -> Self {
-        Self { config: Mutex::new(config), entries: Mutex::new(BTreeMap::new()), log }
+        Self {
+            config: Mutex::new(config),
+            entries: Mutex::new(BTreeMap::new()),
+            log,
+        }
     }
 
     pub fn log(&self) -> &Arc<ToolLog> {
@@ -108,7 +122,11 @@ impl McpManager {
         }
         let removed: Vec<String> = {
             let old = self.config.lock();
-            old.mcp_servers.keys().filter(|k| !cfg.mcp_servers.contains_key(*k)).cloned().collect()
+            old.mcp_servers
+                .keys()
+                .filter(|k| !cfg.mcp_servers.contains_key(*k))
+                .cloned()
+                .collect()
         };
         *self.config.lock() = cfg;
         for n in removed {
@@ -127,7 +145,11 @@ impl McpManager {
             .cloned()
             .ok_or_else(|| Error::NotFound(format!("MCP server '{name}'")))?;
         self.stop(name).await;
-        self.entries.lock().entry(name.to_string()).or_default().state = Some(ServerState::Starting);
+        self.entries
+            .lock()
+            .entry(name.to_string())
+            .or_default()
+            .state = Some(ServerState::Starting);
         let outcome = async {
             let client = Client::connect(&cfg).await?;
             match client.list_tools().await {
@@ -178,8 +200,14 @@ impl McpManager {
 
     /// Starts every server with `autoStart`; failures are recorded in the status, not returned.
     pub async fn start_all(&self) {
-        let names: Vec<String> =
-            self.config.lock().mcp_servers.iter().filter(|(_, s)| s.aimitra.auto_start).map(|(n, _)| n.clone()).collect();
+        let names: Vec<String> = self
+            .config
+            .lock()
+            .mcp_servers
+            .iter()
+            .filter(|(_, s)| s.aimitra.auto_start)
+            .map(|(n, _)| n.clone())
+            .collect();
         for n in names {
             let _ = self.start(&n).await;
         }
@@ -199,8 +227,12 @@ impl McpManager {
             .iter()
             .map(|(name, sc)| {
                 let e = entries.get(name);
-                let mut state = e.and_then(|e| e.state.clone()).unwrap_or(ServerState::Stopped);
-                if let (ServerState::Connected, Some(c)) = (&state, e.and_then(|e| e.client.as_ref())) {
+                let mut state = e
+                    .and_then(|e| e.state.clone())
+                    .unwrap_or(ServerState::Stopped);
+                if let (ServerState::Connected, Some(c)) =
+                    (&state, e.and_then(|e| e.client.as_ref()))
+                {
                     if !c.is_alive() {
                         state = ServerState::Error("the server process exited".into());
                     }
@@ -214,7 +246,10 @@ impl McpManager {
                     },
                     tool_count: e.map_or(0, |e| e.tools.len()),
                     last_error: e.and_then(|e| e.last_error.clone()),
-                    stderr_tail: e.and_then(|e| e.client.as_ref()).map(|c| c.stderr_tail()).unwrap_or_default(),
+                    stderr_tail: e
+                        .and_then(|e| e.client.as_ref())
+                        .map(|c| c.stderr_tail())
+                        .unwrap_or_default(),
                     state,
                 }
             })
@@ -230,7 +265,10 @@ impl McpManager {
                 raw.extend(e.tools.iter().map(|t| (server.clone(), t)));
             }
         }
-        let pairs: Vec<(String, String)> = raw.iter().map(|(s, t)| (s.clone(), t.name.clone())).collect();
+        let pairs: Vec<(String, String)> = raw
+            .iter()
+            .map(|(s, t)| (s.clone(), t.name.clone()))
+            .collect();
         let names = assign_qualified_names(&pairs);
         raw.into_iter()
             .zip(names)
@@ -239,7 +277,11 @@ impl McpManager {
                 let risk = classify(&t.name, &t.annotations);
                 ToolInfo {
                     enabled: !opts.suppressed_tools.contains(&t.name),
-                    policy: effective_policy(opts.tool_policies.get(&t.name).copied(), risk, &t.annotations),
+                    policy: effective_policy(
+                        opts.tool_policies.get(&t.name).copied(),
+                        risk,
+                        &t.annotations,
+                    ),
                     risk,
                     server,
                     name: t.name.clone(),
@@ -251,9 +293,17 @@ impl McpManager {
             .collect()
     }
 
-    pub fn set_tool_policy(&self, server: &str, tool: &str, policy: Option<ToolPolicy>) -> Result<()> {
+    pub fn set_tool_policy(
+        &self,
+        server: &str,
+        tool: &str,
+        policy: Option<ToolPolicy>,
+    ) -> Result<()> {
         let mut cfg = self.config.lock();
-        let s = cfg.mcp_servers.get_mut(server).ok_or_else(|| Error::NotFound(format!("MCP server '{server}'")))?;
+        let s = cfg
+            .mcp_servers
+            .get_mut(server)
+            .ok_or_else(|| Error::NotFound(format!("MCP server '{server}'")))?;
         match policy {
             Some(p) => s.aimitra.tool_policies.insert(tool.to_string(), p),
             None => s.aimitra.tool_policies.remove(tool),
@@ -263,7 +313,10 @@ impl McpManager {
 
     pub fn set_tool_enabled(&self, server: &str, tool: &str, enabled: bool) -> Result<()> {
         let mut cfg = self.config.lock();
-        let s = cfg.mcp_servers.get_mut(server).ok_or_else(|| Error::NotFound(format!("MCP server '{server}'")))?;
+        let s = cfg
+            .mcp_servers
+            .get_mut(server)
+            .ok_or_else(|| Error::NotFound(format!("MCP server '{server}'")))?;
         s.aimitra.suppressed_tools.retain(|t| t != tool);
         if !enabled {
             s.aimitra.suppressed_tools.push(tool.to_string());
@@ -274,7 +327,12 @@ impl McpManager {
     /// Runs a tool after the permission check. A refusal returns `Ok` with `denied = true` and
     /// never contacts the server. Transport failures come back as an error result so the
     /// model can see them.
-    pub async fn call_tool(&self, qualified: &str, args: Value, approver: &dyn Approver) -> Result<ToolResult> {
+    pub async fn call_tool(
+        &self,
+        qualified: &str,
+        args: Value,
+        approver: &dyn Approver,
+    ) -> Result<ToolResult> {
         let info = self
             .tools()
             .into_iter()
@@ -282,17 +340,33 @@ impl McpManager {
             .ok_or_else(|| Error::NotFound(format!("tool '{qualified}'")))?;
         let started = Instant::now();
         let log = |d: LogDecision, ok: bool, text: &str| {
-            self.log.record(&info.server, &info.name, &args, d, ok, started.elapsed().as_millis() as u64, text)
+            self.log.record(
+                &info.server,
+                &info.name,
+                &args,
+                d,
+                ok,
+                started.elapsed().as_millis() as u64,
+                text,
+            )
         };
 
         if !info.enabled {
             log(LogDecision::Suppressed, false, "tool is switched off");
-            return Ok(ToolResult::denied(&info.server, &info.name, "This tool is switched off in the settings."));
+            return Ok(ToolResult::denied(
+                &info.server,
+                &info.name,
+                "This tool is switched off in the settings.",
+            ));
         }
         let decision = match info.policy {
             ToolPolicy::Deny => {
                 log(LogDecision::Denied, false, "denied by policy");
-                return Ok(ToolResult::denied(&info.server, &info.name, "This tool is blocked by your permission settings."));
+                return Ok(ToolResult::denied(
+                    &info.server,
+                    &info.name,
+                    "This tool is blocked by your permission settings.",
+                ));
             }
             ToolPolicy::Allow => LogDecision::Auto,
             ToolPolicy::Ask => {
@@ -312,26 +386,53 @@ impl McpManager {
                     }
                     ApprovalDecision::Deny => {
                         log(LogDecision::Denied, false, "denied by user");
-                        return Ok(ToolResult::denied(&info.server, &info.name, "The user declined to run this tool."));
+                        return Ok(ToolResult::denied(
+                            &info.server,
+                            &info.name,
+                            "The user declined to run this tool.",
+                        ));
                     }
                     ApprovalDecision::Timeout => {
                         log(LogDecision::Timeout, false, "approval timed out");
-                        return Ok(ToolResult::denied(&info.server, &info.name, "No approval was given in time, so the tool was not run."));
+                        return Ok(ToolResult::denied(
+                            &info.server,
+                            &info.name,
+                            "No approval was given in time, so the tool was not run.",
+                        ));
                     }
                 }
             }
         };
 
-        let client = self.entries.lock().get(&info.server).and_then(|e| e.client.clone());
+        let client = self
+            .entries
+            .lock()
+            .get(&info.server)
+            .and_then(|e| e.client.clone());
         let Some(client) = client.filter(|c| c.is_alive()) else {
             self.mark_error(&info.server, "the server process exited");
             log(decision, false, "server not connected");
-            return Ok(ToolResult { server: info.server, tool: info.name, text: "The tool server is not running.".into(), is_error: true, denied: false, raw: Value::Null });
+            return Ok(ToolResult {
+                server: info.server,
+                tool: info.name,
+                text: "The tool server is not running.".into(),
+                is_error: true,
+                denied: false,
+                raw: Value::Null,
+            });
         };
         match client.call_tool(&info.name, args.clone()).await {
             Ok(raw) => {
                 let r = ToolResult::from_call_result(&info.server, &info.name, &raw);
-                self.log.record(&info.server, &info.name, &args, decision, !r.is_error, started.elapsed().as_millis() as u64, &r.text);
+                self.log.record(
+                    &info.server,
+                    &info.name,
+                    &args,
+                    decision,
+                    !r.is_error,
+                    started.elapsed().as_millis() as u64,
+                    &r.text,
+                );
                 Ok(r)
             }
             Err(e) => {
@@ -339,8 +440,23 @@ impl McpManager {
                     self.mark_error(&info.server, "the server process exited");
                 }
                 let msg = e.to_string();
-                self.log.record(&info.server, &info.name, &args, decision, false, started.elapsed().as_millis() as u64, &msg);
-                Ok(ToolResult { server: info.server, tool: info.name, text: msg, is_error: true, denied: false, raw: Value::Null })
+                self.log.record(
+                    &info.server,
+                    &info.name,
+                    &args,
+                    decision,
+                    false,
+                    started.elapsed().as_millis() as u64,
+                    &msg,
+                );
+                Ok(ToolResult {
+                    server: info.server,
+                    tool: info.name,
+                    text: msg,
+                    is_error: true,
+                    denied: false,
+                    raw: Value::Null,
+                })
             }
         }
     }
@@ -360,8 +476,16 @@ mod unit {
     #[test]
     fn qualified_names_sanitise_and_dedupe() {
         let p = |s: &str, t: &str| (s.to_string(), t.to_string());
-        let n = assign_qualified_names(&[p("fs", "read file"), p("fs", "read_file"), p("a.b", "x"), p("fs", "read.file")]);
-        assert_eq!(n, vec!["fs_read_file", "fs_read_file_2", "a_b_x", "fs_read_file_3"]);
+        let n = assign_qualified_names(&[
+            p("fs", "read file"),
+            p("fs", "read_file"),
+            p("a.b", "x"),
+            p("fs", "read.file"),
+        ]);
+        assert_eq!(
+            n,
+            vec!["fs_read_file", "fs_read_file_2", "a_b_x", "fs_read_file_3"]
+        );
         let long = assign_qualified_names(&[p(&"s".repeat(40), &"t".repeat(40))]);
         assert!(long[0].len() <= 60);
     }

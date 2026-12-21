@@ -95,7 +95,7 @@ export interface Source {
 }
 
 export interface MessageMeta {
-  timing?: { tokens?: number | null; tokensPerSecond?: number | null; generationMs?: number }
+  timing?: { tokens?: number | null; tokensPerSecond?: number | null; generationMs?: number; firstTokenMs?: number | null; retries?: number }
   sources?: Source[]
   stopped?: boolean
   providerId?: string
@@ -147,6 +147,8 @@ export interface PersonaInput {
 // -------------------------------------------------------------------- chat
 export interface SendArgs {
   requestId: string
+  /** Skills picked for this message with /name. */
+  skillNames?: string[]
   conversationId?: string | null
   parentId?: string | null
   asRoot?: boolean
@@ -173,6 +175,8 @@ export interface ChatOutcome {
   completionTokens: number | null
   durationMs: number
   tokensPerSecond: number | null
+  firstTokenMs?: number | null
+  retries?: number
   stopped: boolean
 }
 
@@ -248,6 +252,15 @@ export interface RagSettings {
   minScore: number
   maxFileMb: number
   ignoredDirs: string[]
+}
+
+export interface Skill {
+  name: string
+  description: string
+  enabled: boolean
+  userInvocable: boolean
+  modelInvocable: boolean
+  body: string
 }
 
 export interface Hit {
@@ -380,6 +393,11 @@ export const api = {
   memoryImport: (jsonText: string) => cmd<number>('memory_import', { jsonText }),
   // documents
   docIngest: (paths: string[], scope: string) => cmd<IngestResult[]>('doc_ingest', { paths, scope }),
+  skillList: () => cmd<{ skills: Skill[]; problems: [string, string][]; dir: string }>('skill_list'),
+  skillSave: (skill: Skill) => cmd<void>('skill_save', { skill }),
+  skillDelete: (name: string) => cmd<void>('skill_delete', { name }),
+  skillSetEnabled: (name: string, enabled: boolean) => cmd<void>('skill_set_enabled', { name, enabled }),
+  agentUseSkill: (name: string) => cmd<string>('agent_use_skill', { name }),
   docIngestFolder: (path: string, scope: string) => cmd<FolderReport>('doc_ingest_folder', { path, scope }),
   docReindex: (id?: string) => cmd<ReindexReport>('doc_reindex', { id }),
   ragSettingsGet: () => cmd<RagSettings>('rag_settings_get'),

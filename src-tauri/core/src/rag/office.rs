@@ -22,12 +22,17 @@ const ROWS_PER_PAGE: usize = 40;
 type Archive<'a> = zip::ZipArchive<std::io::Cursor<&'a [u8]>>;
 
 fn open<'a>(data: &'a [u8], what: &str) -> Result<Archive<'a>> {
-    let mut a = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|_| Error::Invalid(format!("not a valid {what} file")))?;
+    let mut a = zip::ZipArchive::new(std::io::Cursor::new(data))
+        .map_err(|_| Error::Invalid(format!("not a valid {what} file")))?;
     if a.len() > MAX_ENTRIES {
-        return Err(Error::Invalid(format!("{what} archive has too many entries")));
+        return Err(Error::Invalid(format!(
+            "{what} archive has too many entries"
+        )));
     }
     for i in 0..a.len() {
-        let f = a.by_index(i).map_err(|e| Error::Invalid(format!("bad {what}: {e}")))?;
+        let f = a
+            .by_index(i)
+            .map_err(|e| Error::Invalid(format!("bad {what}: {e}")))?;
         if f.enclosed_name().is_none() {
             return Err(Error::Invalid(format!("{what} contains an unsafe path")));
         }
@@ -36,11 +41,18 @@ fn open<'a>(data: &'a [u8], what: &str) -> Result<Archive<'a>> {
 }
 
 fn read_part(a: &mut Archive<'_>, name: &str, max: u64) -> Result<Option<String>> {
-    let Ok(entry) = a.by_name(name) else { return Ok(None) };
+    let Ok(entry) = a.by_name(name) else {
+        return Ok(None);
+    };
     let mut s = String::new();
-    entry.take(max + 1).read_to_string(&mut s).map_err(|_| Error::Invalid(format!("could not read {name}")))?;
+    entry
+        .take(max + 1)
+        .read_to_string(&mut s)
+        .map_err(|_| Error::Invalid(format!("could not read {name}")))?;
     if s.len() as u64 > max {
-        return Err(Error::Invalid("the file is too large after decompression".into()));
+        return Err(Error::Invalid(
+            "the file is too large after decompression".into(),
+        ));
     }
     Ok(Some(s))
 }
@@ -66,21 +78,32 @@ pub(crate) fn pptx_pages(data: &[u8]) -> Result<Vec<Page>> {
     if slides.is_empty() {
         return Err(Error::Invalid("the presentation has no slides".into()));
     }
-    let notes: std::collections::HashMap<u32, String> = numbered(&a, "ppt/notesSlides/notesSlide").into_iter().collect();
+    let notes: std::collections::HashMap<u32, String> = numbered(&a, "ppt/notesSlides/notesSlide")
+        .into_iter()
+        .collect();
     let mut pages = Vec::new();
     for (n, name) in slides.into_iter().take(MAX_SLIDES) {
         let xml = read_part(&mut a, &name, MAX_PART_BYTES)?.unwrap_or_default();
         let mut text = drawing_text(&xml)?;
         if let Some(note_name) = notes.get(&n) {
-            let note = drawing_text(&read_part(&mut a, note_name, MAX_PART_BYTES)?.unwrap_or_default())?;
+            let note =
+                drawing_text(&read_part(&mut a, note_name, MAX_PART_BYTES)?.unwrap_or_default())?;
             // Notes pages repeat the slide number as a lone digit line; drop it.
-            let note: String = note.lines().filter(|l| l.trim() != n.to_string()).collect::<Vec<_>>().join("\n");
+            let note: String = note
+                .lines()
+                .filter(|l| l.trim() != n.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
             if !note.trim().is_empty() {
                 text.push_str("\n\nSpeaker notes:\n");
                 text.push_str(note.trim());
             }
         }
-        pages.push(Page { number: None, label: Some(format!("slide {n}")), text });
+        pages.push(Page {
+            number: None,
+            label: Some(format!("slide {n}")),
+            text,
+        });
     }
     Ok(pages)
 }
@@ -95,15 +118,14 @@ fn drawing_text(xml: &str) -> Result<String> {
             Ok(Event::Start(e)) if e.local_name().as_ref() == b"t" => in_t = true,
             Ok(Event::End(e)) => match e.local_name().as_ref() {
                 b"t" => in_t = false,
-                b"p" => {
-                    if !out.ends_with('\n') && !out.is_empty() {
-                        out.push('\n');
-                    }
-                }
+                b"p" if !out.ends_with('\n') && !out.is_empty() => out.push('\n'),
                 _ => {}
             },
             Ok(Event::Empty(e)) if e.local_name().as_ref() == b"br" => out.push('\n'),
-            Ok(Event::Text(t)) if in_t => out.push_str(&t.unescape().map_err(|e| Error::Invalid(format!("bad xml: {e}")))?),
+            Ok(Event::Text(t)) if in_t => out.push_str(
+                &t.unescape()
+                    .map_err(|e| Error::Invalid(format!("bad xml: {e}")))?,
+            ),
             Ok(Event::Eof) => break,
             Err(e) => return Err(Error::Invalid(format!("bad xml: {e}"))),
             _ => {}
@@ -116,7 +138,8 @@ fn drawing_text(xml: &str) -> Result<String> {
 
 pub(crate) fn xlsx_pages(data: &[u8]) -> Result<Vec<Page>> {
     let mut a = open(data, ".xlsx")?;
-    let workbook = read_part(&mut a, "xl/workbook.xml", MAX_PART_BYTES)?.ok_or_else(|| Error::Invalid("the workbook has no xl/workbook.xml".into()))?;
+    let workbook = read_part(&mut a, "xl/workbook.xml", MAX_PART_BYTES)?
+        .ok_or_else(|| Error::Invalid("the workbook has no xl/workbook.xml".into()))?;
     let rels = read_part(&mut a, "xl/_rels/workbook.xml.rels", MAX_PART_BYTES)?.unwrap_or_default();
     let shared = match read_part(&mut a, "xl/sharedStrings.xml", MAX_PART_BYTES)? {
         Some(x) => shared_strings(&x)?,
@@ -124,11 +147,19 @@ pub(crate) fn xlsx_pages(data: &[u8]) -> Result<Vec<Page>> {
     };
     let targets = relationship_targets(&rels)?;
     let mut pages = Vec::new();
-    for (idx, (name, rid)) in sheet_list(&workbook)?.into_iter().take(MAX_SHEETS).enumerate() {
+    for (idx, (name, rid)) in sheet_list(&workbook)?
+        .into_iter()
+        .take(MAX_SHEETS)
+        .enumerate()
+    {
         let path = match targets.get(&rid) {
             Some(t) => {
                 let t = t.trim_start_matches('/');
-                if t.starts_with("xl/") { t.to_string() } else { format!("xl/{t}") }
+                if t.starts_with("xl/") {
+                    t.to_string()
+                } else {
+                    format!("xl/{t}")
+                }
             }
             None => format!("xl/worksheets/sheet{}.xml", idx + 1),
         };
@@ -136,12 +167,18 @@ pub(crate) fn xlsx_pages(data: &[u8]) -> Result<Vec<Page>> {
         if !path.starts_with("xl/worksheets/") {
             continue;
         }
-        let Some(xml) = read_part(&mut a, &path, MAX_PART_BYTES)? else { continue };
+        let Some(xml) = read_part(&mut a, &path, MAX_PART_BYTES)? else {
+            continue;
+        };
         let rows = sheet_rows(&xml, &shared)?;
         for (i, chunk) in rows.chunks(ROWS_PER_PAGE).enumerate() {
             let first = i * ROWS_PER_PAGE + 1;
             let last = first + chunk.len() - 1;
-            pages.push(Page { number: None, label: Some(format!("{name} rows {first}-{last}")), text: chunk.join("\n") });
+            pages.push(Page {
+                number: None,
+                label: Some(format!("{name} rows {first}-{last}")),
+                text: chunk.join("\n"),
+            });
         }
     }
     if pages.is_empty() {
@@ -151,7 +188,11 @@ pub(crate) fn xlsx_pages(data: &[u8]) -> Result<Vec<Page>> {
 }
 
 fn attr(e: &quick_xml::events::BytesStart<'_>, key: &[u8]) -> Option<String> {
-    e.attributes().flatten().find(|a| a.key.local_name().as_ref() == key).and_then(|a| a.unescape_value().ok()).map(|v| v.into_owned())
+    e.attributes()
+        .flatten()
+        .find(|a| a.key.local_name().as_ref() == key)
+        .and_then(|a| a.unescape_value().ok())
+        .map(|v| v.into_owned())
 }
 
 fn sheet_list(workbook: &str) -> Result<Vec<(String, String)>> {
@@ -211,7 +252,10 @@ fn shared_strings(xml: &str) -> Result<Vec<String>> {
                 b"t" => in_t = false,
                 _ => {}
             },
-            Ok(Event::Text(t)) if in_t => cur.push_str(&t.unescape().map_err(|e| Error::Invalid(format!("bad xml: {e}")))?),
+            Ok(Event::Text(t)) if in_t => cur.push_str(
+                &t.unescape()
+                    .map_err(|e| Error::Invalid(format!("bad xml: {e}")))?,
+            ),
             Ok(Event::Eof) => break,
             Err(e) => return Err(Error::Invalid(format!("bad shared strings: {e}"))),
             _ => {}
@@ -225,7 +269,8 @@ fn sheet_rows(xml: &str, shared: &[String]) -> Result<Vec<String>> {
     let mut r = quick_xml::Reader::from_str(xml);
     let mut rows = Vec::new();
     let mut cells: Vec<String> = Vec::new();
-    let (mut ctype, mut col, mut in_v, mut in_t, mut in_is, mut value) = (String::new(), 0usize, false, false, false, String::new());
+    let (mut ctype, mut col, mut in_v, mut in_t, mut in_is, mut value) =
+        (String::new(), 0usize, false, false, false, String::new());
     loop {
         match r.read_event() {
             Ok(Event::Start(e)) => match e.local_name().as_ref() {
@@ -240,15 +285,30 @@ fn sheet_rows(xml: &str, shared: &[String]) -> Result<Vec<String>> {
                 b"t" if in_is => in_t = true,
                 _ => {}
             },
-            Ok(Event::Text(t)) if in_v || in_t => value.push_str(&t.unescape().map_err(|e| Error::Invalid(format!("bad xml: {e}")))?),
+            Ok(Event::Text(t)) if in_v || in_t => value.push_str(
+                &t.unescape()
+                    .map_err(|e| Error::Invalid(format!("bad xml: {e}")))?,
+            ),
             Ok(Event::End(e)) => match e.local_name().as_ref() {
                 b"v" => in_v = false,
                 b"t" => in_t = false,
                 b"is" => in_is = false,
                 b"c" => {
                     let text = match ctype.as_str() {
-                        "s" => value.trim().parse::<usize>().ok().and_then(|i| shared.get(i)).cloned().unwrap_or_default(),
-                        "b" => if value.trim() == "1" { "TRUE".into() } else { "FALSE".into() },
+                        "s" => value
+                            .trim()
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|i| shared.get(i))
+                            .cloned()
+                            .unwrap_or_default(),
+                        "b" => {
+                            if value.trim() == "1" {
+                                "TRUE".into()
+                            } else {
+                                "FALSE".into()
+                            }
+                        }
                         _ => value.clone(),
                     };
                     if !text.trim().is_empty() {
@@ -281,7 +341,13 @@ fn sheet_rows(xml: &str, shared: &[String]) -> Result<Vec<String>> {
 
 /// "AB12" → 27 (zero-based column).
 fn col_index(cell_ref: &str) -> usize {
-    cell_ref.chars().take_while(|c| c.is_ascii_alphabetic()).fold(0usize, |n, c| n * 26 + (c.to_ascii_uppercase() as usize - 'A' as usize + 1)).saturating_sub(1)
+    cell_ref
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .fold(0usize, |n, c| {
+            n * 26 + (c.to_ascii_uppercase() as usize - 'A' as usize + 1)
+        })
+        .saturating_sub(1)
 }
 
 #[cfg(test)]
@@ -292,7 +358,8 @@ pub(crate) mod fixtures {
         let mut buf = std::io::Cursor::new(Vec::new());
         {
             let mut z = zip::ZipWriter::new(&mut buf);
-            let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            let o = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
             for (n, c) in files {
                 z.start_file(*n, o).unwrap();
                 z.write_all(c.as_bytes()).unwrap();
@@ -306,13 +373,17 @@ pub(crate) mod fixtures {
         let ns = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main""#;
         let mut files: Vec<(String, String)> = Vec::new();
         for (i, s) in slides.iter().enumerate() {
-            let paras: String = s.split('|').map(|p| format!("<a:p><a:r><a:t>{p}</a:t></a:r></a:p>")).collect();
+            let paras: String = s
+                .split('|')
+                .map(|p| format!("<a:p><a:r><a:t>{p}</a:t></a:r></a:p>"))
+                .collect();
             files.push((format!("ppt/slides/slide{}.xml", i + 1), format!(r#"<p:sld {ns}><p:cSld><p:spTree><p:sp><p:txBody>{paras}</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#)));
         }
         for (n, t) in notes {
             files.push((format!("ppt/notesSlides/notesSlide{n}.xml"), format!(r#"<p:notes {ns}><p:txBody><a:p><a:r><a:t>{t}</a:t></a:r></a:p><a:p><a:r><a:t>{n}</a:t></a:r></a:p></p:txBody></p:notes>"#)));
         }
-        let refs: Vec<(&str, String)> = files.iter().map(|(n, c)| (n.as_str(), c.clone())).collect();
+        let refs: Vec<(&str, String)> =
+            files.iter().map(|(n, c)| (n.as_str(), c.clone())).collect();
         zip(&refs)
     }
 
@@ -340,7 +411,10 @@ mod tests {
         let pages = pptx_pages(&fixtures::pptx(&slides, &[(1, "say hello")])).unwrap();
         assert_eq!(pages.len(), 11);
         assert_eq!(pages[0].label.as_deref(), Some("slide 1"));
-        assert_eq!(pages[0].text, "Title\nSubtitle\n\nSpeaker notes:\nsay hello");
+        assert_eq!(
+            pages[0].text,
+            "Title\nSubtitle\n\nSpeaker notes:\nsay hello"
+        );
         assert_eq!(pages[9].label.as_deref(), Some("slide 10"));
         assert_eq!(pages[9].text, "Tenth");
     }
@@ -357,15 +431,29 @@ mod tests {
 
     #[test]
     fn column_letters() {
-        assert_eq!((col_index("A1"), col_index("Z9"), col_index("AA3"), col_index("AB12")), (0, 25, 26, 27));
+        assert_eq!(
+            (
+                col_index("A1"),
+                col_index("Z9"),
+                col_index("AA3"),
+                col_index("AB12")
+            ),
+            (0, 25, 26, 27)
+        );
     }
 
     #[test]
     fn garbage_and_empty_archives_fail_cleanly() {
         assert!(pptx_pages(b"not a zip").is_err());
         assert!(xlsx_pages(b"not a zip").is_err());
-        assert!(pptx_pages(&fixtures::xlsx()).is_err(), "an xlsx is not a presentation");
-        assert!(xlsx_pages(&fixtures::pptx(&["a"], &[])).is_err(), "a pptx is not a workbook");
+        assert!(
+            pptx_pages(&fixtures::xlsx()).is_err(),
+            "an xlsx is not a presentation"
+        );
+        assert!(
+            xlsx_pages(&fixtures::pptx(&["a"], &[])).is_err(),
+            "a pptx is not a workbook"
+        );
     }
 
     #[test]
@@ -377,14 +465,21 @@ mod tests {
         {
             use std::io::Write;
             let mut z = zip::ZipWriter::new(&mut buf);
-            z.start_file("ppt/slides/slide1.xml", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+            z.start_file(
+                "ppt/slides/slide1.xml",
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
             z.write_all(slides.as_bytes()).unwrap();
             z.finish().unwrap();
         }
         let data = buf.into_inner();
         let mut a = open(&data, ".pptx").unwrap();
         assert!(read_part(&mut a, "ppt/slides/slide1.xml", 100).is_err());
-        assert!(read_part(&mut a, "ppt/slides/slide1.xml", 10_000).unwrap().is_some());
+        assert!(read_part(&mut a, "ppt/slides/slide1.xml", 10_000)
+            .unwrap()
+            .is_some());
         assert!(read_part(&mut a, "missing.xml", 100).unwrap().is_none());
     }
 }

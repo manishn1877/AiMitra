@@ -13,7 +13,10 @@ pub struct ChunkOptions {
 
 impl Default for ChunkOptions {
     fn default() -> Self {
-        ChunkOptions { size: 1000, overlap: 150 }
+        ChunkOptions {
+            size: 1000,
+            overlap: 150,
+        }
     }
 }
 
@@ -21,7 +24,10 @@ impl ChunkOptions {
     /// size >= 20; overlap is clamped to at most half the size (always < size).
     pub fn normalized(self) -> Self {
         let size = self.size.max(20);
-        ChunkOptions { size, overlap: self.overlap.min(size / 2) }
+        ChunkOptions {
+            size,
+            overlap: self.overlap.min(size / 2),
+        }
     }
 }
 
@@ -136,7 +142,11 @@ fn heading_index(text: &str) -> Vec<Heading> {
             if (1..=6).contains(&hashes) && l.chars().nth(hashes) == Some(' ') {
                 let title = l[hashes..].trim().to_string();
                 if !title.is_empty() {
-                    out.push(Heading { offset, level: hashes, title });
+                    out.push(Heading {
+                        offset,
+                        level: hashes,
+                        title,
+                    });
                 }
             }
         }
@@ -156,7 +166,13 @@ fn breadcrumb(headings: &[Heading], at: usize) -> Option<String> {
     if stack.is_empty() {
         None
     } else {
-        Some(stack.iter().map(|h| h.title.as_str()).collect::<Vec<_>>().join(" > "))
+        Some(
+            stack
+                .iter()
+                .map(|h| h.title.as_str())
+                .collect::<Vec<_>>()
+                .join(" > "),
+        )
     }
 }
 
@@ -165,10 +181,23 @@ fn breadcrumb(headings: &[Heading], at: usize) -> Option<String> {
 pub fn chunk_pages(pages: &[Page], opts: ChunkOptions, headings: bool) -> Vec<Chunk> {
     let mut out = Vec::new();
     for p in pages {
-        let idx = if headings { heading_index(&p.text) } else { Vec::new() };
+        let idx = if headings {
+            heading_index(&p.text)
+        } else {
+            Vec::new()
+        };
         for (off, text) in split_text(&p.text, opts) {
-            let heading = if headings { breadcrumb(&idx, off) } else { p.label.clone() };
-            out.push(Chunk { text, page: p.number, start_offset: off, heading });
+            let heading = if headings {
+                breadcrumb(&idx, off)
+            } else {
+                p.label.clone()
+            };
+            out.push(Chunk {
+                text,
+                page: p.number,
+                start_offset: off,
+                heading,
+            });
         }
     }
     out
@@ -189,7 +218,10 @@ mod tests {
 
     #[test]
     fn short_text_is_one_chunk() {
-        assert_eq!(split_text("hello world", opts(100, 10)), vec![(0, "hello world".to_string())]);
+        assert_eq!(
+            split_text("hello world", opts(100, 10)),
+            vec![(0, "hello world".to_string())]
+        );
         assert!(split_text("   \n ", opts(100, 10)).is_empty());
     }
 
@@ -199,11 +231,19 @@ mod tests {
         let chunks = split_text(&text, opts(100, 20));
         assert!(chunks.len() > 5);
         for (off, c) in &chunks {
-            assert!(c.chars().count() <= 100, "chunk too long: {}", c.chars().count());
+            assert!(
+                c.chars().count() <= 100,
+                "chunk too long: {}",
+                c.chars().count()
+            );
             let src: String = text.chars().skip(*off).take(c.chars().count()).collect();
             assert_eq!(&src, c, "offset must point at the chunk text");
         }
-        let all: String = chunks.iter().map(|c| c.1.as_str()).collect::<Vec<_>>().join(" ");
+        let all: String = chunks
+            .iter()
+            .map(|c| c.1.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(all.contains("word0") && all.contains("word199"));
     }
 
@@ -214,7 +254,10 @@ mod tests {
         let a = &chunks[0].1;
         let b = &chunks[1].1;
         let last_word = a.split_whitespace().last().unwrap();
-        assert!(b.contains(last_word), "second chunk should repeat the end of the first");
+        assert!(
+            b.contains(last_word),
+            "second chunk should repeat the end of the first"
+        );
         assert!(chunks[1].0 < chunks[0].0 + a.chars().count());
     }
 
@@ -247,20 +290,41 @@ mod tests {
     #[test]
     fn markdown_breadcrumbs_and_code_fences() {
         let md = "# Guide\n\nintro text\n\n## Install\n\nrun the installer here\n\n```\n# not a heading\n```\n\n## Usage\n\nuse it well";
-        let page = Page { number: None, label: None, text: md.into() };
+        let page = Page {
+            number: None,
+            label: None,
+            text: md.into(),
+        };
         let chunks = chunk_pages(&[page], opts(40, 0), true);
         let find = |needle: &str| chunks.iter().find(|c| c.text.contains(needle)).unwrap();
         assert_eq!(find("intro text").heading.as_deref(), Some("Guide"));
-        assert_eq!(find("installer").heading.as_deref(), Some("Guide > Install"));
-        assert_eq!(find("use it well").heading.as_deref(), Some("Guide > Usage"));
-        assert!(!chunks.iter().any(|c| c.heading.as_deref().is_some_and(|h| h.contains("not a heading"))));
+        assert_eq!(
+            find("installer").heading.as_deref(),
+            Some("Guide > Install")
+        );
+        assert_eq!(
+            find("use it well").heading.as_deref(),
+            Some("Guide > Usage")
+        );
+        assert!(!chunks.iter().any(|c| c
+            .heading
+            .as_deref()
+            .is_some_and(|h| h.contains("not a heading"))));
     }
 
     #[test]
     fn page_numbers_and_labels_survive() {
         let pages = vec![
-            Page { number: Some(3), label: None, text: "page three text".into() },
-            Page { number: None, label: Some("rows 1-40".into()), text: "row text".into() },
+            Page {
+                number: Some(3),
+                label: None,
+                text: "page three text".into(),
+            },
+            Page {
+                number: None,
+                label: Some("rows 1-40".into()),
+                text: "row text".into(),
+            },
         ];
         let c = chunk_pages(&pages, opts(100, 0), false);
         assert_eq!(c[0].page, Some(3));

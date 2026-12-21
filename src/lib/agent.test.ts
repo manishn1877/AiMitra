@@ -120,3 +120,17 @@ test('presets: unique ids, every one can finish, read-only presets cannot write'
   assert.equal(presetById('nope').id, 'coding')
   assert.ok(!usableTools(presetById('tools'), false).includes('mcp_call'))
 })
+
+test('use_skill needs a valid skill name and is only usable when the preset has skills', () => {
+  assert.equal(parseAny('{"tool":"use_skill","name":"code-review"}', ['use_skill']).ok, true)
+  for (const bad of ['{"tool":"use_skill","name":"../x"}', '{"tool":"use_skill","name":"Has Space"}', '{"tool":"use_skill"}']) {
+    assert.equal(parseAny(bad, ['use_skill']).ok, false, bad)
+  }
+  assert.equal(parseAny('{"tool":"use_skill","name":"a"}').ok, false)
+  assert.ok(!usableTools(presetById('coding'), false, false).includes('use_skill'))
+  assert.ok(usableTools(presetById('coding'), false, true).includes('use_skill'))
+  assert.ok(!presetById('files').tools.includes('use_skill'))
+  const txt = toolInstructions({ tools: ['use_skill', 'finish'], skills: [{ name: 'code-review', description: 'Review diffs' }] })
+  assert.match(txt, /code-review: Review diffs/)
+  assert.doesNotMatch(toolInstructions({ tools: ['finish'], skills: [{ name: 'x', description: 'y' }] }), /Skills you can load/)
+})

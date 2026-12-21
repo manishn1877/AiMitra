@@ -44,13 +44,33 @@ pub trait LogSink: Send + Sync {
 
 fn secret_key(k: &str) -> bool {
     let k = k.to_lowercase();
-    ["key", "token", "secret", "password", "authorization", "credential"].iter().any(|w| k.contains(w))
+    [
+        "key",
+        "token",
+        "secret",
+        "password",
+        "authorization",
+        "credential",
+    ]
+    .iter()
+    .any(|w| k.contains(w))
 }
 
 pub fn scrub(v: &Value) -> Value {
     match v {
         Value::Object(m) => Value::Object(
-            m.iter().map(|(k, v)| (k.clone(), if secret_key(k) { Value::String("***".into()) } else { scrub(v) })).collect(),
+            m.iter()
+                .map(|(k, v)| {
+                    (
+                        k.clone(),
+                        if secret_key(k) {
+                            Value::String("***".into())
+                        } else {
+                            scrub(v)
+                        },
+                    )
+                })
+                .collect(),
         ),
         Value::Array(a) => Value::Array(a.iter().map(scrub).collect()),
         other => other.clone(),
@@ -85,10 +105,22 @@ impl ToolLog {
         *self.sink.lock() = Some(sink);
     }
     #[allow(clippy::too_many_arguments)]
-    pub fn record(&self, server: &str, tool: &str, args: &Value, decision: LogDecision, ok: bool, duration_ms: u64, result: &str) {
+    pub fn record(
+        &self,
+        server: &str,
+        tool: &str,
+        args: &Value,
+        decision: LogDecision,
+        ok: bool,
+        duration_ms: u64,
+        result: &str,
+    ) {
         let entry = ToolLogEntry {
             id: self.next.fetch_add(1, Ordering::Relaxed) + 1,
-            ts: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
+            ts: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0),
             server: server.into(),
             tool: tool.into(),
             args_preview: redact_args(args),
@@ -122,7 +154,9 @@ mod tests {
 
     #[test]
     fn redacts_nested_secrets_and_truncates() {
-        let s = redact_args(&json!({"q":"hi","apiKey":"sk-123","nested":{"Password":"p","list":[{"auth_token":"t"}]}}));
+        let s = redact_args(
+            &json!({"q":"hi","apiKey":"sk-123","nested":{"Password":"p","list":[{"auth_token":"t"}]}}),
+        );
         assert!(!s.contains("sk-123") && !s.contains("\"p\"") && !s.contains("\"t\""));
         assert!(s.contains("\"q\":\"hi\"") && s.contains("***"));
         assert!(redact_args(&json!({"x": "a".repeat(2000)})).chars().count() <= PREVIEW + 1);
@@ -132,7 +166,15 @@ mod tests {
     fn ring_is_bounded_newest_first() {
         let log = ToolLog::new();
         for i in 0..(CAP + 10) {
-            log.record("s", &format!("t{i}"), &json!({}), LogDecision::Auto, true, 1, "ok");
+            log.record(
+                "s",
+                &format!("t{i}"),
+                &json!({}),
+                LogDecision::Auto,
+                true,
+                1,
+                "ok",
+            );
         }
         let e = log.entries();
         assert_eq!(e.len(), CAP);

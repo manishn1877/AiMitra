@@ -31,7 +31,12 @@ pub trait SecretStore: Send + Sync {
 }
 
 fn check_name(name: &str) -> Result<()> {
-    if name.is_empty() || name.len() > 100 || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')) {
+    if name.is_empty()
+        || name.len() > 100
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+    {
         return Err(Error::Invalid("invalid secret name".into()));
     }
     Ok(())
@@ -64,7 +69,9 @@ impl SecretStore for KeychainStore {
         }
     }
     fn set(&self, name: &str, value: &str) -> Result<()> {
-        Self::entry(name)?.set_password(value).map_err(|e| Error::Other(format!("keychain: {e}")))
+        Self::entry(name)?
+            .set_password(value)
+            .map_err(|e| Error::Other(format!("keychain: {e}")))
     }
     fn delete(&self, name: &str) -> Result<()> {
         match Self::entry(name)?.delete_credential() {
@@ -82,11 +89,17 @@ pub struct FileStore {
 
 impl FileStore {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into(), lock: Mutex::new(()) }
+        Self {
+            path: path.into(),
+            lock: Mutex::new(()),
+        }
     }
 
     fn read(&self) -> BTreeMap<String, String> {
-        std::fs::read_to_string(&self.path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
     }
 
     fn write(&self, map: &BTreeMap<String, String>) -> Result<()> {
@@ -104,7 +117,12 @@ impl FileStore {
 fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
     f.write_all(data)?;
     Ok(())
 }
@@ -169,7 +187,8 @@ impl SecretStore for MemoryStore {
 pub fn auto(dir: &Path) -> Box<dyn SecretStore> {
     let kc = KeychainStore;
     let probe = "probe.aimitra";
-    let works = kc.set(probe, "ok").is_ok() && matches!(kc.get(probe), Ok(Some(ref v)) if v == "ok");
+    let works =
+        kc.set(probe, "ok").is_ok() && matches!(kc.get(probe), Ok(Some(ref v)) if v == "ok");
     let _ = kc.delete(probe);
     if works {
         Box::new(kc)
@@ -206,7 +225,13 @@ mod tests {
         exercise(&f);
         // survives a new instance
         f.set("provider:z", "persisted").unwrap();
-        assert_eq!(FileStore::new(dir.path().join("nested/secrets.json")).get("provider:z").unwrap().as_deref(), Some("persisted"));
+        assert_eq!(
+            FileStore::new(dir.path().join("nested/secrets.json"))
+                .get("provider:z")
+                .unwrap()
+                .as_deref(),
+            Some("persisted")
+        );
     }
 
     #[cfg(unix)]
@@ -216,7 +241,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("s.json");
         FileStore::new(&p).set("a", "b").unwrap();
-        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     #[test]

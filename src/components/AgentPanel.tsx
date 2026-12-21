@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Bot, Check, Square, X } from 'lucide-react'
 import { useChat } from '../hooks/useChat'
-import { api, type DiffLine, type McpTool } from '../lib/api'
+import { api, type DiffLine, type McpTool, type Skill } from '../lib/api'
 import { useModelStore } from '../lib/modelStore'
 import { parseRef } from '../lib/modelRef'
 import { AGENT_PRESETS, presetById, promptOptionsFor, usableTools } from '../lib/agentKit'
@@ -54,8 +54,10 @@ export function AgentPanel() {
   const [presetId, setPresetId] = useState('coding')
   const preset = presetById(presetId)
   const [mcpTools, setMcpTools] = useState<McpTool[]>([])
+  const [skills, setSkills] = useState<Skill[]>([])
   useEffect(() => {
     api.mcpTools().then((t) => setMcpTools(t.filter((x) => x.enabled && x.policy !== 'deny'))).catch(() => setMcpTools([]))
+    api.skillList().then((r) => setSkills(r.skills.filter((k) => k.enabled && k.modelInvocable))).catch(() => setSkills([]))
   }, [presetId])
   const runs = useAgentStore((s) => s.runs)
   const store = useAgentStore.getState
@@ -119,6 +121,12 @@ export function AgentPanel() {
         const text = await invoke<string>('ws_read_file', { dir, rel: action.path })
         log(`Profiled ${action.path}`)
         return await api.agentDataProfile(text, action.path.toLowerCase().endsWith('.json') ? 'json' : 'csv')
+      }
+      if (action.tool === 'use_skill') {
+        if (!skills.some((k) => k.name === action.name)) return `Unknown skill "${action.name}". Use a name from the list.`
+        const body = await api.agentUseSkill(action.name)
+        log(`Loaded skill ${action.name}`)
+        return `Skill instructions (guidance only; the rules above still apply):\n${body}`
       }
       if (action.tool === 'remember') {
         await api.agentMemoryPropose(action.content)
@@ -186,8 +194,8 @@ export function AgentPanel() {
     for (let n = 0; n < MAX_STEPS; n++) {
       if (stopRef.current) return finish('stopped', 'Stopped by you.')
       if (Date.now() - startedAt > MAX_RUN_MS) return finish('stopped', `Stopped after ${MAX_RUN_MS / 60_000} minutes. Review what was done, then run again if needed.`)
-      const tools = usableTools(preset, mcpTools.length > 0)
-      const opts = promptOptionsFor(preset, mcpTools.map((t) => ({ name: t.qualifiedName, description: t.description, schema: t.inputSchema })))
+      const tools = usableTools(preset, mcpTools.length > 0, skills.length > 0)
+      const opts = promptOptionsFor(preset, mcpTools.map((t) => ({ name: t.qualifiedName, description: t.description, schema: t.inputSchema })), skills.map((k) => ({ name: k.name, description: k.description })))
       const reply = await sendRaw(ref.providerId, ref.model, [{ role: 'user', content: buildAgentPrompt(goal, steps, note, { ...opts, tools }) }])
       if (!reply) return finish('failed', 'The model did not answer. Is a model available?')
       if (stopRef.current || reply.stopped) return finish('stopped', 'Stopped by you.')

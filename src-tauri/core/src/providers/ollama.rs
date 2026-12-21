@@ -22,20 +22,40 @@ pub(crate) fn chat_body(req: &ChatRequest) -> Value {
             };
             let mut o = json!({ "role": role, "content": m.content });
             if !m.images.is_empty() {
-                o["images"] = json!(m.images.iter().map(|i| i.base64.clone()).collect::<Vec<_>>());
+                o["images"] = json!(m
+                    .images
+                    .iter()
+                    .map(|i| i.base64.clone())
+                    .collect::<Vec<_>>());
             }
             o
         })
         .collect();
     let mut options = serde_json::Map::new();
-    if let Some(v) = p.temperature { options.insert("temperature".into(), json!(v)); }
-    if let Some(v) = p.top_p { options.insert("top_p".into(), json!(v)); }
-    if let Some(v) = p.max_tokens { options.insert("num_predict".into(), json!(v)); }
-    if !p.stop.is_empty() { options.insert("stop".into(), json!(p.stop)); }
-    if let Some(v) = p.seed { options.insert("seed".into(), json!(v)); }
-    if let Some(v) = p.top_k { options.insert("top_k".into(), json!(v)); }
-    if let Some(v) = p.presence_penalty { options.insert("presence_penalty".into(), json!(v)); }
-    if let Some(v) = p.frequency_penalty { options.insert("frequency_penalty".into(), json!(v)); }
+    if let Some(v) = p.temperature {
+        options.insert("temperature".into(), json!(v));
+    }
+    if let Some(v) = p.top_p {
+        options.insert("top_p".into(), json!(v));
+    }
+    if let Some(v) = p.max_tokens {
+        options.insert("num_predict".into(), json!(v));
+    }
+    if !p.stop.is_empty() {
+        options.insert("stop".into(), json!(p.stop));
+    }
+    if let Some(v) = p.seed {
+        options.insert("seed".into(), json!(v));
+    }
+    if let Some(v) = p.top_k {
+        options.insert("top_k".into(), json!(v));
+    }
+    if let Some(v) = p.presence_penalty {
+        options.insert("presence_penalty".into(), json!(v));
+    }
+    if let Some(v) = p.frequency_penalty {
+        options.insert("frequency_penalty".into(), json!(v));
+    }
     json!({ "model": req.model, "messages": messages, "stream": true, "options": options })
 }
 
@@ -48,9 +68,14 @@ pub(crate) fn parse_line(line: &str) -> Result<Vec<Ev>> {
     if line.is_empty() {
         return Ok(vec![]);
     }
-    let Ok(v) = serde_json::from_str::<Value>(line) else { return Ok(vec![]) };
+    let Ok(v) = serde_json::from_str::<Value>(line) else {
+        return Ok(vec![]);
+    };
     if let Some(err) = v.get("error") {
-        return Err(Error::Provider { status: 200, message: error_message(err) });
+        return Err(Error::Provider {
+            status: 200,
+            message: error_message(err),
+        });
     }
     let mut out = vec![];
     if let Some(t) = v["message"]["content"].as_str().filter(|t| !t.is_empty()) {
@@ -62,7 +87,11 @@ pub(crate) fn parse_line(line: &str) -> Result<Vec<Ev>> {
             (Some(n), Some(ns)) if ns > 0.0 => Some((n * 1e9 / ns) as f32),
             _ => None,
         };
-        out.push(Ev::Usage { prompt: u32_of(&v["prompt_eval_count"]), completion, tps });
+        out.push(Ev::Usage {
+            prompt: u32_of(&v["prompt_eval_count"]),
+            completion,
+            tps,
+        });
         out.push(Ev::Done);
     }
     Ok(out)
@@ -70,10 +99,14 @@ pub(crate) fn parse_line(line: &str) -> Result<Vec<Ev>> {
 
 /// (context length, supports vision) from an /api/show response.
 pub(crate) fn parse_show(v: &Value) -> (Option<u32>, Option<bool>) {
-    let ctx = v["model_info"]
-        .as_object()
-        .and_then(|o| o.iter().find(|(k, _)| k.ends_with(".context_length")).and_then(|(_, x)| u32_of(x)));
-    let vision = v["capabilities"].as_array().map(|a| a.iter().any(|c| c.as_str() == Some("vision")));
+    let ctx = v["model_info"].as_object().and_then(|o| {
+        o.iter()
+            .find(|(k, _)| k.ends_with(".context_length"))
+            .and_then(|(_, x)| u32_of(x))
+    });
+    let vision = v["capabilities"]
+        .as_array()
+        .map(|a| a.iter().any(|c| c.as_str() == Some("vision")));
     (ctx, vision)
 }
 
@@ -98,7 +131,11 @@ pub(crate) fn parse_tags(v: &Value, provider_id: &str) -> Vec<ModelInfo> {
 
 /// With `details`, fills context length / vision from /api/show (best effort, 8 at a time,
 /// first 32 models only, short timeout each).
-pub(crate) async fn list(c: &Client, cfg: &ProviderConfig, details: bool) -> Result<Vec<ModelInfo>> {
+pub(crate) async fn list(
+    c: &Client,
+    cfg: &ProviderConfig,
+    details: bool,
+) -> Result<Vec<ModelInfo>> {
     let v = get_json(c, cfg, api(cfg, "tags")).await?;
     let mut models = parse_tags(&v, &cfg.id);
     if details {
@@ -110,7 +147,9 @@ pub(crate) async fn list(c: &Client, cfg: &ProviderConfig, details: bool) -> Res
                     .timeout(std::time::Duration::from_secs(3))
                     .json(&body);
                 match rb.send().await {
-                    Ok(r) if r.status().is_success() => r.json::<Value>().await.ok().map(|j| parse_show(&j)),
+                    Ok(r) if r.status().is_success() => {
+                        r.json::<Value>().await.ok().map(|j| parse_show(&j))
+                    }
                     _ => None,
                 }
             });
@@ -126,13 +165,28 @@ pub(crate) async fn list(c: &Client, cfg: &ProviderConfig, details: bool) -> Res
     Ok(models)
 }
 
-pub(crate) async fn embed(c: &Client, cfg: &ProviderConfig, model: &str, inputs: &[String]) -> Result<Vec<Vec<f32>>> {
+pub(crate) async fn embed(
+    c: &Client,
+    cfg: &ProviderConfig,
+    model: &str,
+    inputs: &[String],
+) -> Result<Vec<Vec<f32>>> {
     let body = json!({ "model": model, "input": inputs });
     let v = post_json(c, cfg, api(cfg, "embed"), &body, EMBED_REQUEST_TIMEOUT).await?;
-    let arr = v["embeddings"].as_array().ok_or_else(|| Error::Other("unexpected embeddings response".into()))?;
+    let arr = v["embeddings"]
+        .as_array()
+        .ok_or_else(|| Error::Other("unexpected embeddings response".into()))?;
     Ok(arr
         .iter()
-        .map(|e| e.as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect()).unwrap_or_default())
+        .map(|e| {
+            e.as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_f64().map(|f| f as f32))
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
         .collect())
 }
 
@@ -143,11 +197,19 @@ mod tests {
     #[test]
     fn body_uses_options_and_images() {
         let mut m = ChatMessage::user("see");
-        m.images.push(ImageData { mime: "image/png".into(), base64: "QUJD".into() });
+        m.images.push(ImageData {
+            mime: "image/png".into(),
+            base64: "QUJD".into(),
+        });
         let req = ChatRequest {
             model: "llama3".into(),
             messages: vec![m],
-            params: GenParams { temperature: Some(0.1), max_tokens: Some(64), top_k: Some(40), ..Default::default() },
+            params: GenParams {
+                temperature: Some(0.1),
+                max_tokens: Some(64),
+                top_k: Some(40),
+                ..Default::default()
+            },
         };
         let b = chat_body(&req);
         assert!((b["options"]["temperature"].as_f64().unwrap() - 0.1).abs() < 1e-6);
@@ -159,21 +221,37 @@ mod tests {
 
     #[test]
     fn parses_ndjson() {
-        let ev = parse_line(r#"{"message":{"role":"assistant","content":"hi"},"done":false}"#).unwrap();
+        let ev =
+            parse_line(r#"{"message":{"role":"assistant","content":"hi"},"done":false}"#).unwrap();
         assert_eq!(ev, vec![Ev::Token("hi".into())]);
         let ev = parse_line(r#"{"message":{"content":""},"done":true,"prompt_eval_count":4,"eval_count":10,"eval_duration":500000000}"#).unwrap();
         assert_eq!(ev.len(), 2);
-        assert_eq!(ev[0], Ev::Usage { prompt: Some(4), completion: Some(10), tps: Some(20.0) });
+        assert_eq!(
+            ev[0],
+            Ev::Usage {
+                prompt: Some(4),
+                completion: Some(10),
+                tps: Some(20.0)
+            }
+        );
         assert_eq!(ev[1], Ev::Done);
-        assert!(parse_line(r#"{"error":"model not found"}"#).unwrap_err().to_string().contains("model not found"));
+        assert!(parse_line(r#"{"error":"model not found"}"#)
+            .unwrap_err()
+            .to_string()
+            .contains("model not found"));
         assert!(parse_line("").unwrap().is_empty());
     }
 
     #[test]
     fn show_and_tags() {
-        let (ctx, vis) = parse_show(&json!({"model_info":{"general.architecture":"llama","llama.context_length":131072},"capabilities":["completion","vision"]}));
+        let (ctx, vis) = parse_show(
+            &json!({"model_info":{"general.architecture":"llama","llama.context_length":131072},"capabilities":["completion","vision"]}),
+        );
         assert_eq!((ctx, vis), (Some(131072), Some(true)));
-        let tags = parse_tags(&json!({"models":[{"name":"a:latest","model":"a:latest","size":5}]}), "o");
+        let tags = parse_tags(
+            &json!({"models":[{"name":"a:latest","model":"a:latest","size":5}]}),
+            "o",
+        );
         assert_eq!(tags[0].size_bytes, Some(5));
     }
 

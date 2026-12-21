@@ -21,7 +21,10 @@ pub mod settings;
 pub use chunker::{Chunk, ChunkOptions};
 pub use index::{DocumentRecord, IngestOptions, PendingChunk};
 pub use loaders::{LoadedDoc, Page};
-pub use retrieve::{build_context, search, map_reduce_plan, parse_citations, Hit, SearchMode, SearchQuery, Source, CITATION_INSTRUCTIONS};
+pub use retrieve::{
+    build_context, map_reduce_plan, parse_citations, search, Hit, SearchMode, SearchQuery, Source,
+    CITATION_INSTRUCTIONS,
+};
 
 use crate::Result;
 use rusqlite::Connection;
@@ -171,7 +174,11 @@ mod tests {
         )
         .unwrap();
         let n: i64 = conn
-            .query_row("SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH 'fulltext'", [], |r| r.get(0))
+            .query_row(
+                "SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH 'fulltext'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(n, 1);
     }

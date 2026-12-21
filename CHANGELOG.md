@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.0] - unreleased
 
+### Reference-pack upgrade
+- Rust-enforced single-use approval tickets for web fetch and file writes; verified writes; agent run budgets.
+- PPTX, XLSX and HTML documents; folder indexing and re-scan; retrieval settings.
+- `SKILL.md` skills (slash command and agent tool).
+- Provider retry on 429/502/503/504 and time-to-first-token display.
+- Restored context meter, auto-run code and voice toggles. See `docs/UPGRADE_FROM_JAN_LOBEHUB.md`.
+
 AiMitra becomes a multi-provider AI workspace. This release is built and unit-tested, but has **not** been run on real Windows hardware, against real cloud accounts, or with a real OS keychain; see "Known limits" in `docs/NEXT_GEN_ARCHITECTURE.md`.
 
 ### Added

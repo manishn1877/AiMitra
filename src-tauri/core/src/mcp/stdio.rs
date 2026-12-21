@@ -21,19 +21,42 @@ const STDERR_LINES: usize = 40;
 
 /// Variables a server may inherit. Everything else (API keys, tokens, ...) is dropped.
 const KEEP: &[&str] = &[
-    "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "APPDATA",
-    "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "COMSPEC", "PATHEXT", "USER", "USERNAME",
-    "WINDIR", "NODE_PATH",
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMDATA",
+    "COMSPEC",
+    "PATHEXT",
+    "USER",
+    "USERNAME",
+    "WINDIR",
+    "NODE_PATH",
 ];
 
 fn secret_name(n: &str) -> bool {
     let u = n.to_uppercase();
-    ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"].iter().any(|w| u.contains(w))
+    ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"]
+        .iter()
+        .any(|w| u.contains(w))
 }
 
 /// Environment for a server process: an allowlist from the parent, then the server's own `env`
 /// (explicitly configured by the user, so secrets there are intentional).
-pub fn scrub_env<I: IntoIterator<Item = (String, String)>>(parent: I, server_env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+pub fn scrub_env<I: IntoIterator<Item = (String, String)>>(
+    parent: I,
+    server_env: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
     let mut out: BTreeMap<String, String> = parent
         .into_iter()
         .filter(|(k, _)| KEEP.iter().any(|w| w.eq_ignore_ascii_case(k)) && !secret_name(k))
@@ -64,9 +87,17 @@ impl StdioConn {
             .kill_on_drop(true);
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = cmd.spawn().map_err(|e| Error::Other(format!("could not start '{command}': {e}")))?;
-        let stdin = child.stdin.take().ok_or_else(|| Error::Other("no stdin".into()))?;
-        let stdout = child.stdout.take().ok_or_else(|| Error::Other("no stdout".into()))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| Error::Other(format!("could not start '{command}': {e}")))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| Error::Other("no stdin".into()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| Error::Other("no stdout".into()))?;
         let stderr = child.stderr.take();
 
         let stdin = Arc::new(tokio::sync::Mutex::new(stdin));
@@ -92,7 +123,9 @@ impl StdioConn {
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stdout).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
-                    let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
+                    let Ok(v) = serde_json::from_str::<Value>(line.trim()) else {
+                        continue;
+                    };
                     match jsonrpc::classify(&v) {
                         Incoming::Response { id, outcome } => {
                             if let Some(tx) = id.as_u64().and_then(|i| pending.lock().remove(&i)) {
@@ -115,7 +148,14 @@ impl StdioConn {
                 }
             });
         }
-        Ok(Self { _child: Mutex::new(Some(child)), stdin, pending, alive, stderr: tail, next_id: AtomicU64::new(1) })
+        Ok(Self {
+            _child: Mutex::new(Some(child)),
+            stdin,
+            pending,
+            alive,
+            stderr: tail,
+            next_id: AtomicU64::new(1),
+        })
     }
 
     async fn write(&self, msg: &Value) -> Result<()> {
@@ -123,11 +163,18 @@ impl StdioConn {
             return Err(disconnected());
         }
         let mut w = self.stdin.lock().await;
-        w.write_all(format!("{msg}\n").as_bytes()).await.map_err(|_| disconnected())?;
+        w.write_all(format!("{msg}\n").as_bytes())
+            .await
+            .map_err(|_| disconnected())?;
         w.flush().await.map_err(|_| disconnected())
     }
 
-    pub async fn request(&self, method: &str, params: Option<Value>, timeout: Duration) -> Result<Value> {
+    pub async fn request(
+        &self,
+        method: &str,
+        params: Option<Value>,
+        timeout: Duration,
+    ) -> Result<Value> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().insert(id, tx);
@@ -180,7 +227,11 @@ mod tests {
         let server = BTreeMap::from([("MY_KEY".to_string(), "explicit".to_string())]);
         let e = scrub_env(parent, &server);
         assert_eq!(e.get("PATH").map(String::as_str), Some("/bin"));
-        assert!(!e.contains_key("OPENAI_API_KEY") && !e.contains_key("GITHUB_TOKEN") && !e.contains_key("RANDOM_VAR"));
+        assert!(
+            !e.contains_key("OPENAI_API_KEY")
+                && !e.contains_key("GITHUB_TOKEN")
+                && !e.contains_key("RANDOM_VAR")
+        );
         assert_eq!(e.get("MY_KEY").map(String::as_str), Some("explicit"));
     }
 }
