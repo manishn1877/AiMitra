@@ -30,3 +30,14 @@ test('unknown language stays plain', () => {
 test('sql keywords are case-insensitive', () => {
   assert.equal(highlight('SELECT * FROM t', 'sql')[0].kind, 'keyword')
 })
+
+test('php, ruby, swift and kotlin have their own keywords', () => {
+  const kind = (code: string, lang: string, word: string) => highlight(code, lang).find((x) => x.text.includes(word))?.kind
+  assert.equal(kind('foreach ($a as $b) {}', 'php', 'foreach'), 'keyword')
+  assert.equal(kind('# note\nputs 1', 'ruby', 'note'), 'comment')
+  assert.equal(highlight('def hi\nend', 'rb')[0].kind, 'keyword')
+  assert.equal(highlight('guard let x = y else { return }', 'swift')[0].kind, 'keyword')
+  assert.equal(highlight('fun main() {}', 'kt')[0].kind, 'keyword')
+  assert.equal(highlight('# c\necho 1', 'php')[0].kind, 'comment')
+  assert.equal(languageFamily('kotlin'), 'kotlin')
+})

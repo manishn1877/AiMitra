@@ -33,3 +33,9 @@ test('context meter levels', () => {
   assert.equal(contextUsage(['x'.repeat(20000)], 4096).level, 'full')
   assert.equal(contextUsage([], 0).limit, 1)
 })
+
+test('optimize and commit commands exist and use the argument', () => {
+  assert.match(expandSlash('/optimize the loop') ?? '', /faster and lighter[\s\S]*the loop/)
+  assert.match(expandSlash('/commit fixed login bug') ?? '', /Conventional Commit[\s\S]*fixed login bug/)
+  assert.ok(suggestSlash('/co').some((c) => c.name === 'commit'))
+})

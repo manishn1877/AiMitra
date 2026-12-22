@@ -20,6 +20,8 @@ const RULES: Rule[] = [
   { level: 'high', label: 'Deletes files or folders', pattern: /\b(rmtree|shutil\.rmtree|os\.(remove|unlink|rmdir|removedirs)|fs\.(rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync)|Remove-Item|rm\s+-[a-z]*r|rmdir\s+\/s|\bdel\s+\/[a-z]*s)\b/i },
   { level: 'high', label: 'Formats disks or changes partitions', pattern: /\b(format\s+[a-z]:|diskpart|mkfs|dd\s+if=)/i },
   { level: 'high', label: 'Changes the registry or system settings', pattern: /\b(reg\s+(add|delete)|winreg|HKEY_|Set-ItemProperty|schtasks|bcdedit|netsh|sc\s+(create|delete))\b/i },
+  { level: 'high', label: 'Changes permissions, ownership or security settings', pattern: /(\bchmod\s+(-[a-z]+\s+)*0?777\b|\bchown\s+-[a-z]*R|\btakeown\b|\bicacls\b[^\n]*\/grant|Set-ExecutionPolicy|Add-MpPreference|\bfs\.(chmod|chmodSync)\s*\()/i },
+  { level: 'high', label: 'Writes to system folders', pattern: /(['"\s>]|^)(C:\\Windows\b|\/etc\/[a-z])/i },
   { level: 'high', label: 'Shuts down or restarts the computer', pattern: /\b(shutdown|Restart-Computer|Stop-Computer)\b/i },
   { level: 'high', label: 'Downloads and runs code', pattern: /(curl|wget|Invoke-WebRequest|iwr)[^\n]*\|\s*(sh|bash|iex|python)|Invoke-Expression|\biex\s*\(/i },
   { level: 'high', label: 'Runs encoded or hidden commands', pattern: /(-enc(odedcommand)?\s|base64\s+-d|FromBase64String|b64decode\s*\()/i },

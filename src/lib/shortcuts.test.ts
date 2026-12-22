@@ -18,6 +18,7 @@ test('views, new chat, sidebar and help', () => {
   assert.deepEqual(matchShortcut(key('N')), { type: 'new-chat' })
   assert.deepEqual(matchShortcut(key('b')), { type: 'toggle-sidebar' })
   assert.deepEqual(matchShortcut(key('/')), { type: 'show-help' })
+  assert.deepEqual(matchShortcut(key('l')), { type: 'focus-composer' })
   assert.deepEqual(matchShortcut(key('2', { ctrlKey: false, metaKey: true })), { type: 'view', view: 'knowledge' })
 })
 
