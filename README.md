@@ -31,6 +31,8 @@ Your code and questions never leave your computer.
 - **Any model, one app (0.4).** Use the on-device engine, Ollama, LM Studio, OpenAI-compatible servers, Anthropic or Gemini; compare them side by side. Keys are kept in the OS keychain.
 - **Your documents and memory (0.4).** Ask questions across PDF/Word/text/code files with citations; a memory you approve and can inspect.
 - **Agents and tools (0.4).** Research, coding, file, document, planning and data agents, plus an MCP client with per-tool approval. See [docs/NEXT_GEN_ARCHITECTURE.md](docs/NEXT_GEN_ARCHITECTURE.md).
+- **Skills and folders (0.4).** Reusable `SKILL.md` skills (`/name request`), PowerPoint/Excel/HTML ingestion, folder indexing with re-scan and retrieval settings.
+- **Safer agents (0.4).** File writes and web fetches need a single-use approval that the Rust side verifies; writes are read back to confirm.
 - **Open API.** A local server on `127.0.0.1` for tools that speak the OpenAI completions format.
 
 ## Quick start
@@ -43,6 +45,10 @@ Your code and questions never leave your computer.
 4. Ask a coding question in **Chat**.
 
 > Windows may show a SmartScreen warning because the installer is not code-signed yet. Choose **More info → Run anyway** if you trust the download.
+
+### Update from GitHub
+
+Clone once, then run `.\scripts\update.ps1` (Windows) or `./scripts/update.sh` (Linux/macOS) to pull, test and rebuild. Your chats and keys are not in the folder. See [docs/UPDATING.md](docs/UPDATING.md).
 
 ### Models
 
