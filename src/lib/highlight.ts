@@ -15,18 +15,26 @@ const KEYWORDS: Record<string, string[]> = {
   rust: 'fn let mut const struct enum impl trait pub use mod crate self Self match if else for while loop return break continue as in ref move async await dyn where true false type static unsafe'.split(' '),
   go: 'func var const type struct interface package import return if else for range switch case default break continue go defer chan map select nil true false'.split(' '),
   sh: 'if then else elif fi for while do done case esac function return echo export local in cd'.split(' '),
+  php: 'function class interface trait extends implements namespace use public private protected static final abstract new return if else elseif for foreach while do switch case break continue try catch finally throw echo print require include isset unset array null true false as fn match'.split(' '),
+  ruby: 'def end class module if elsif else unless case when while until for in do begin rescue ensure raise return yield self super nil true false and or not then require include extend attr_reader attr_writer attr_accessor lambda proc puts'.split(' '),
+  swift: 'func let var class struct enum protocol extension import return if else guard switch case default for in while repeat break continue defer do try catch throw throws init self super nil true false static public private internal fileprivate open override final async await some any where as is'.split(' '),
+  kotlin: 'fun val var class object interface data sealed enum import package return if else when for while do break continue try catch finally throw null true false is as in this super override open abstract private public protected internal companion init suspend by lateinit const typealias'.split(' '),
   sql: 'select from where insert into values update set delete create table drop alter join left right inner outer on group by order having limit and or not null as distinct'.split(' '),
 }
 
 const ALIASES: Record<string, string> = {
   js: 'js', mjs: 'js', javascript: 'js', jsx: 'js', ts: 'js', typescript: 'js', tsx: 'js', node: 'js',
   py: 'py', python: 'py', python3: 'py',
-  java: 'java', kotlin: 'java', cs: 'java', csharp: 'java',
+  java: 'java', cs: 'java', csharp: 'java',
   c: 'c', cpp: 'c', 'c++': 'c', h: 'c',
   rust: 'rust', rs: 'rust',
   go: 'go', golang: 'go',
   bash: 'sh', sh: 'sh', shell: 'sh', zsh: 'sh',
   sql: 'sql',
+  php: 'php', phtml: 'php',
+  ruby: 'ruby', rb: 'ruby',
+  swift: 'swift',
+  kotlin: 'kotlin', kt: 'kotlin', kts: 'kotlin',
 }
 
 export function languageFamily(language: string): string | null {
@@ -37,8 +45,8 @@ export function highlight(code: string, language: string): Token[] {
   const fam = languageFamily(language)
   if (!fam || code.length > 20000) return [{ kind: 'plain', text: code }]
   const kw = new Set(KEYWORDS[fam])
-  const hash = fam === 'py' || fam === 'sh'
-  const comment = hash ? '#[^\\n]*' : fam === 'sql' ? '--[^\\n]*' : '//[^\\n]*|/\\*[\\s\\S]*?\\*/'
+  const hash = fam === 'py' || fam === 'sh' || fam === 'ruby'
+  const comment = hash ? '#[^\\n]*' : fam === 'php' ? '#[^\\n]*|//[^\\n]*|/\\*[\\s\\S]*?\\*/' : fam === 'sql' ? '--[^\\n]*' : '//[^\\n]*|/\\*[\\s\\S]*?\\*/'
   const re = new RegExp(
     `(${comment})|("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|\`(?:[^\`\\\\]|\\\\.)*\`)|(\\b\\d+(?:\\.\\d+)?\\b)|(\\b[A-Za-z_][A-Za-z0-9_]*\\b)`,
     fam === 'sql' ? 'gi' : 'g',

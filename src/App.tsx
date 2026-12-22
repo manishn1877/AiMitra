@@ -176,6 +176,10 @@ export function App() {
       else if (action.type === 'new-chat') {
         void useConvStore.getState().select(null)
         setView('chat')
+      } else if (action.type === 'focus-composer') {
+        setView('chat')
+        // The chat page may need a moment to appear before it can take focus.
+        setTimeout(() => window.dispatchEvent(new Event('aimitra:focus-composer')), 50)
       } else if (action.type === 'toggle-sidebar') setSidebarOpen((open) => !open)
       else setHelpOpen((open) => !open)
     }

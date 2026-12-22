@@ -86,6 +86,11 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
   const [atBottom, setAtBottom] = useState(true)
   const scroller = useRef<HTMLDivElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const focus = () => textarea.current?.focus()
+    window.addEventListener('aimitra:focus-composer', focus)
+    return () => window.removeEventListener('aimitra:focus-composer', focus)
+  }, [])
 
   const conversation = conversations.find((c) => c.id === activeId) ?? null
   const effectivePersona = conversation?.personaId ?? personaId

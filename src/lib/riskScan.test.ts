@@ -40,3 +40,15 @@ test('message lists each finding', () => {
   const m = riskMessage(scanCode('os.remove(p)').findings)
   assert.ok(m.includes('Deletes files') && m.includes('line 1') && m.includes('rough guide'))
 })
+
+test('permission, policy and system-folder rules', () => {
+  for (const code of ['chmod 777 /srv', 'chown -R root /x', 'takeown /f C:\\x', 'icacls C:\\x /grant Everyone:F', 'Set-ExecutionPolicy Bypass', 'Add-MpPreference -ExclusionPath C:\\', 'fs.chmodSync(p, 0o777)', 'open("/etc/hosts","w")', 'copy x C:\\Windows\\System32']) {
+    assert.equal(scanCode(code).level, 'high', code)
+  }
+})
+
+test('harmless code is not flagged by the new rules', () => {
+  for (const code of ['chmod 644 notes.txt', 'print("windows etc")', 'const etc = 1', 'x = os.path.join(a, "etcetera")']) {
+    assert.equal(scanCode(code).level, 'none', code)
+  }
+})

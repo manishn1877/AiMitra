@@ -62,6 +62,26 @@ export const SLASH_COMMANDS: SlashCommand[] = [
       ),
   },
   {
+    name: 'optimize',
+    hint: 'Make it faster or lighter',
+    build: (arg) =>
+      withArg(
+        'Make the code above faster and lighter without changing what it does. Give the complete result, then explain each change in one line.',
+        arg,
+        'Focus on',
+      ),
+  },
+  {
+    name: 'commit',
+    hint: 'Write a Conventional Commit message',
+    build: (arg) =>
+      withArg(
+        'Write a Conventional Commit message (type(scope): summary, then a short body) for the change described below. Reply with the message only.',
+        arg,
+        'Change',
+      ),
+  },
+  {
     name: 'review',
     hint: 'Review for bugs, security and style',
     build: (arg) =>

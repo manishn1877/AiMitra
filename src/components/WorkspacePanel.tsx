@@ -98,6 +98,7 @@ export function WorkspacePanel() {
   const [devLog, setDevLog] = useState<string[]>([])
   const [installDeps, setInstallDeps] = useState(false)
   const logRef = useRef<HTMLPreElement>(null)
+  const gutterRef = useRef<HTMLPreElement>(null)
 
   const dirty = !!file && file.content !== file.saved
   const fail = (err: unknown) => {
@@ -660,8 +661,19 @@ export function WorkspacePanel() {
                   </button>
                 </div>
               </div>
+              <div className="flex min-h-0 flex-1">
+              <pre
+                ref={gutterRef}
+                aria-hidden
+                className="select-none overflow-hidden bg-slate-50 py-3 pl-2 pr-2 text-right font-mono text-sm leading-relaxed text-slate-400 dark:bg-slate-900/50"
+              >
+                {Array.from({ length: Math.min(file.content.split('\n').length, 20000) }, (_, i) => i + 1).join('\n')}
+              </pre>
               <textarea
                 value={file.content}
+                onScroll={(e) => {
+                  if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop
+                }}
                 onChange={(e) => setFile({ ...file, content: e.target.value })}
                 spellCheck={false}
                 wrap="off"
@@ -678,6 +690,7 @@ export function WorkspacePanel() {
                 className="flex-1 resize-none bg-transparent p-3 font-mono text-sm leading-relaxed outline-none"
                 aria-label={`Editing ${file.path}`}
               />
+              </div>
             </>
           ) : (
             <div className="flex flex-1 items-center justify-center text-sm text-slate-500">Select a file to edit it.</div>

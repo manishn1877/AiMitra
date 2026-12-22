@@ -8,6 +8,7 @@ export type ShortcutAction =
   | { type: 'palette' }
   | { type: 'new-chat' }
   | { type: 'toggle-sidebar' }
+  | { type: 'focus-composer' }
   | { type: 'show-help' }
 
 export interface KeyLike {
@@ -29,6 +30,7 @@ export function matchShortcut(e: KeyLike): ShortcutAction | null {
   if (!e.shiftKey && key === 'k') return { type: 'palette' }
   if (!e.shiftKey && key === 'n') return { type: 'new-chat' }
   if (!e.shiftKey && key === 'b') return { type: 'toggle-sidebar' }
+  if (!e.shiftKey && key === 'l') return { type: 'focus-composer' }
   if (key === '/' || key === '?') return { type: 'show-help' }
   return null
 }
@@ -37,6 +39,7 @@ export const SHORTCUT_HELP: { keys: string; what: string }[] = [
   { keys: 'Ctrl + K', what: 'Command palette: jump to any page or chat' },
   ...VIEW_LIST.slice(0, 9).map((v, i) => ({ keys: `Ctrl + ${i + 1}`, what: v.label })),
   { keys: 'Ctrl + N', what: 'New chat' },
+  { keys: 'Ctrl + L', what: 'Jump to the message box' },
   { keys: 'Ctrl + B', what: 'Show or hide the sidebar' },
   { keys: 'Ctrl + S', what: 'Save the open file (Workspace)' },
   { keys: 'Enter / Shift + Enter', what: 'Send / new line in the message box' },
