@@ -112,7 +112,7 @@ impl Default for Settings {
             threads: 0,
             gpu_layers: 0,
             batch_size: 512,
-            theme: "system".to_string(),
+            theme: "dark".to_string(),
             auto_scroll: true,
             show_timing: true,
             port: 11434,

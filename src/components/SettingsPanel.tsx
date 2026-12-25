@@ -48,7 +48,7 @@ const DEFAULT_SETTINGS: Settings = {
   quantizeKvCache: true,
   allowCodeExecution: false,
   lowRamMode: false,
-  theme: 'system',
+  theme: 'dark',
   autoScroll: true,
   showTiming: true,
   port: 11434,

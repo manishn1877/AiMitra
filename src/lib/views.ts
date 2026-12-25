@@ -15,3 +15,14 @@ export const VIEW_LIST: { id: View; label: string; group: 'work' | 'setup' }[] =
   { id: 'personalize', label: 'Personalise', group: 'setup' },
   { id: 'settings', label: 'Settings', group: 'setup' },
 ]
+
+/** Sidebar destinations. Every view belongs to exactly one; the first is where the item leads. */
+export const NAV_GROUPS: { label: string; views: View[] }[] = [
+  { label: 'Chat', views: ['chat'] },
+  { label: 'Workspace', views: ['workspace', 'agent'] },
+  { label: 'Library', views: ['knowledge', 'memory', 'personalize'] },
+  { label: 'Tools', views: ['tools', 'compare'] },
+  { label: 'Settings', views: ['settings', 'models', 'connections'] },
+]
+
+export const groupOf = (view: View) => NAV_GROUPS.find((g) => g.views.includes(view))!

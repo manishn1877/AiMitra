@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { MessageSquare, Settings, ChevronLeft, ChevronRight, Download, FolderCode, Bot, BookOpen, Brain, Columns2, Plug, Wrench, Sparkles, Search } from 'lucide-react'
+import { MessageSquare, Settings, ChevronLeft, ChevronRight, Menu, Download, FolderCode, Bot, BookOpen, Brain, Columns2, Plug, Wrench, Sparkles, Search } from 'lucide-react'
 import { cn } from './lib/utils'
 import { MODEL_REGISTRY } from './lib/models'
 import { invoke } from '@tauri-apps/api/core'
@@ -15,7 +15,9 @@ import { ComparePanel } from './components/ComparePanel'
 import { PersonasPanel } from './components/PersonasPanel'
 import { useConvStore } from './lib/convStore'
 import { useModelStore } from './lib/modelStore'
-import { VIEW_LIST, type View } from './lib/views'
+import { NAV_GROUPS, VIEW_LIST, groupOf, type View } from './lib/views'
+import { LotusLoader } from './components/LotusLoader'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ModelSelector } from './components/ModelSelector'
 import { SettingsPanel } from './components/SettingsPanel'
 import { StatusBar } from './components/StatusBar'
@@ -34,6 +36,9 @@ const VIEW_ICONS: Record<View, typeof Settings> = {
 export function App() {
   const [view, setView] = useState<View>('chat')
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [starting, setStarting] = useState(true)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches)
   const [currentModel, setCurrentModel] = useState('')
   const loadingModelRef = useRef<string | null>(null)
   const [loadingModel, setLoadingModel] = useState<string | null>(null)
@@ -46,18 +51,36 @@ export function App() {
   const [downloadedModels, setDownloadedModels] = useState<string[]>([])
   const [downloadingModel, setDownloadingModel] = useState<string | null>(null)
   const [downloadProgress, setDownloadProgress] = useState(0)
-  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('system')
+  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('dark')
   const [helpOpen, setHelpOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const refreshAllModels = useModelStore((st) => st.refresh)
 
   // Load initial state
   useEffect(() => {
-    loadInitialState()
+    // Keep the lotus up long enough to be seen, and until the saved settings are applied.
+    const shortest = new Promise((done) => setTimeout(done, 1200))
+    void Promise.all([loadInitialState(), shortest]).then(() => setStarting(false))
     setupEventListeners()
     void useConvStore.getState().init()
     void refreshAllModels()
   }, [])
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)')
+    const update = () => setNarrow(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => setDrawerOpen(false), [view])
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setDrawerOpen(false)
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [drawerOpen])
 
   // The loaded on-device model changes what the model list contains.
   useEffect(() => {
@@ -145,6 +168,7 @@ export function App() {
   const applyTheme = (themeSetting: 'light' | 'dark' | 'system', systemTheme: 'light' | 'dark') => {
     const effectiveTheme = themeSetting === 'system' ? systemTheme : themeSetting
     document.documentElement.classList.toggle('dark', effectiveTheme === 'dark')
+    document.documentElement.style.background = ''
   }
 
   // Keep the selected theme synchronized with Settings and the operating system.
@@ -302,85 +326,81 @@ export function App() {
     }
   }
 
+  const expanded = narrow || sidebarOpen
+
   return (
     <div className="flex h-screen bg-surface-light dark:bg-surface-dark overflow-hidden">
+      {starting && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-slate-900" role="status">
+          <LotusLoader size={112} />
+          <p className="text-lg font-semibold text-slate-100">AiMitra</p>
+        </div>
+      )}
       {/* Sidebar */}
+      {narrow && drawerOpen && <div className="fixed inset-0 z-30 bg-black/40" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
       <aside
+        inert={narrow && !drawerOpen ? true : undefined}
         className={cn(
           'flex flex-col border-r border-slate-200 dark:border-slate-700 bg-white/50 dark:bg-slate-900/50 backdrop-blur-sm transition-all duration-300',
-          sidebarOpen ? 'w-64' : 'w-16'
+          narrow
+            ? cn('fixed inset-y-0 left-0 z-40 w-72 max-w-[85vw] bg-white dark:bg-slate-900', !drawerOpen && '-translate-x-full')
+            : sidebarOpen ? 'w-64' : 'w-16'
         )}
       >
         {/* Header */}
         <div className="flex items-center justify-between h-16 px-4 border-b border-slate-200 dark:border-slate-700">
-          {sidebarOpen && (
+          {expanded && (
             <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-sm font-bold text-white shadow-sm">A</div>
+              <LotusLoader size={32} animate={false} />
               <span className="font-semibold text-slate-900 dark:text-slate-100">AiMitra</span>
             </div>
           )}
           <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
+            onClick={() => (narrow ? setDrawerOpen(false) : setSidebarOpen(!sidebarOpen))}
             className="btn-ghost p-2"
-            aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+            aria-label={narrow ? 'Close menu' : sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
           >
-            {sidebarOpen ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
+            {expanded ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
           </button>
         </div>
 
         {/* Navigation */}
         <nav className="flex min-h-0 flex-1 flex-col px-2 py-3" role="navigation" aria-label="Main navigation">
-          {sidebarOpen && (
+          {expanded && (
             <button type="button" onClick={() => setPaletteOpen(true)} className="mb-2 flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-left text-xs text-slate-500 transition hover:border-brand-400 dark:border-slate-700">
               <Search className="h-3.5 w-3.5" /> Jump to… <kbd className="ml-auto rounded bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">Ctrl K</kbd>
             </button>
           )}
           <div className="space-y-0.5 flex-shrink-0">
-            {VIEW_LIST.map((item) => {
-              const Icon = VIEW_ICONS[item.id]
+            {NAV_GROUPS.map((group) => {
+              const target = group.views[0]
+              const Icon = VIEW_ICONS[target]
+              const active = group.views.includes(view)
               return (
                 <button
-                  key={item.id}
-                  onClick={() => setView(item.id)}
+                  key={group.label}
+                  type="button"
+                  onClick={() => { setView(target); setDrawerOpen(false) }}
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-all duration-150',
-                    view === item.id
+                    'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
+                    active
                       ? 'bg-brand-50 font-medium text-brand-700 dark:bg-brand-900/30 dark:text-brand-300'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100',
                   )}
-                  title={sidebarOpen ? undefined : item.label}
-                  aria-current={view === item.id ? 'page' : undefined}
+                  title={expanded ? undefined : group.label}
+                  aria-label={group.label}
+                  aria-current={active ? 'page' : undefined}
                 >
                   <Icon className="h-[18px] w-[18px] flex-shrink-0" aria-hidden="true" />
-                  {sidebarOpen && <span>{item.label}</span>}
+                  {expanded && <span>{group.label}</span>}
                 </button>
               )
             })}
           </div>
-          {sidebarOpen && <div className="min-h-0 flex-1 overflow-y-auto"><Sidebar onOpen={() => setView('chat')} /></div>}
+          {expanded && <div className="min-h-0 flex-1 overflow-y-auto"><Sidebar onOpen={() => { setView('chat'); setDrawerOpen(false) }} /></div>}
         </nav>
 
-        {/* Current Model Quick Info */}
-        {sidebarOpen && currentModel && (
-          <div className="p-4 border-t border-slate-200 dark:border-slate-700">
-            <div className="flex items-center gap-2 text-sm mb-2">
-              <span className="badge-success">Active Model</span>
-            </div>
-            <div className="flex items-center justify-between p-2 bg-slate-50 dark:bg-slate-800 rounded-lg">
-              <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                {MODEL_REGISTRY.find(m => m.id === currentModel)?.name || currentModel}
-              </span>
-              <button
-                onClick={() => setView('models')}
-                className="btn-ghost p-1.5 text-xs"
-              >
-                Change
-              </button>
-            </div>
-          </div>
-        )}
-
-        {sidebarOpen && (
+        {expanded && (
           <div className="p-4 border-t border-slate-200 dark:border-slate-700">
             <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
               v{pkg.version} • Private AI workspace
@@ -399,16 +419,41 @@ export function App() {
           onInstall={handleInstallEngine}
           onInstallFromFile={(kind) => void handleInstallEngineFromFile(kind)}
         />
+        {narrow && (
+          <div className="flex h-12 flex-shrink-0 items-center gap-2 border-b border-slate-200 px-2 dark:border-slate-700">
+            <button type="button" className="btn-ghost p-2" onClick={() => setDrawerOpen(true)} aria-label="Open menu" aria-expanded={drawerOpen}><Menu className="h-5 w-5" /></button>
+            <span className="font-semibold text-slate-900 dark:text-slate-100">{groupOf(view).label}</span>
+          </div>
+        )}
+        {groupOf(view).views.length > 1 && (
+          <nav aria-label={`${groupOf(view).label} pages`} className="flex flex-shrink-0 gap-1 overflow-x-auto border-b border-slate-200 px-3 py-2 dark:border-slate-700">
+            {groupOf(view).views.map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setView(id)}
+                aria-current={view === id ? 'page' : undefined}
+                className={cn('whitespace-nowrap rounded-lg px-3 py-1 text-sm', view === id ? 'bg-slate-100 font-medium text-slate-900 dark:bg-slate-800 dark:text-slate-100' : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100')}
+              >
+                {VIEW_LIST.find((v) => v.id === id)!.label}
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Stay mounted so the draft and any running reply survive switching pages. */}
           <div className={cn('flex-1 min-h-0 flex-col overflow-hidden', view === 'chat' ? 'flex' : 'hidden')}>
+            <ErrorBoundary>
             <ChatView
               localModels={MODEL_REGISTRY.filter((m) => downloadedModels.includes(m.id))}
               loadingModel={loadingModel}
               onLoadLocal={(id) => void handleModelChange(id)}
               onOpenConnections={() => setView('connections')}
+              onOpenModels={() => setView('models')}
             />
+            </ErrorBoundary>
           </div>
+          <ErrorBoundary key={view}>
           {view === 'workspace' && <WorkspacePanel />}
           {view === 'agent' && <AgentPanel />}
           {view === 'knowledge' && <KnowledgePanel />}
@@ -450,6 +495,7 @@ export function App() {
               </div>
             </div>
           )}
+          </ErrorBoundary>
         </div>
 
         {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
@@ -457,7 +503,7 @@ export function App() {
         <ApprovalHost />
 
         {/* Status Bar */}
-        <StatusBar />
+        {!narrow && <ErrorBoundary><StatusBar /></ErrorBoundary>}
       </main>
     </div>
   )
