@@ -16,6 +16,7 @@ import { PersonasPanel } from './components/PersonasPanel'
 import { useConvStore } from './lib/convStore'
 import { useModelStore } from './lib/modelStore'
 import { NAV_GROUPS, VIEW_LIST, groupOf, type View } from './lib/views'
+import { LotusLoader } from './components/LotusLoader'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ModelSelector } from './components/ModelSelector'
 import { SettingsPanel } from './components/SettingsPanel'
@@ -35,6 +36,7 @@ const VIEW_ICONS: Record<View, typeof Settings> = {
 export function App() {
   const [view, setView] = useState<View>('chat')
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [starting, setStarting] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches)
   const [currentModel, setCurrentModel] = useState('')
@@ -49,14 +51,16 @@ export function App() {
   const [downloadedModels, setDownloadedModels] = useState<string[]>([])
   const [downloadingModel, setDownloadingModel] = useState<string | null>(null)
   const [downloadProgress, setDownloadProgress] = useState(0)
-  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('system')
+  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('dark')
   const [helpOpen, setHelpOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const refreshAllModels = useModelStore((st) => st.refresh)
 
   // Load initial state
   useEffect(() => {
-    loadInitialState()
+    // Keep the lotus up long enough to be seen, and until the saved settings are applied.
+    const shortest = new Promise((done) => setTimeout(done, 1200))
+    void Promise.all([loadInitialState(), shortest]).then(() => setStarting(false))
     setupEventListeners()
     void useConvStore.getState().init()
     void refreshAllModels()
@@ -164,6 +168,7 @@ export function App() {
   const applyTheme = (themeSetting: 'light' | 'dark' | 'system', systemTheme: 'light' | 'dark') => {
     const effectiveTheme = themeSetting === 'system' ? systemTheme : themeSetting
     document.documentElement.classList.toggle('dark', effectiveTheme === 'dark')
+    document.documentElement.style.background = ''
   }
 
   // Keep the selected theme synchronized with Settings and the operating system.
@@ -325,6 +330,12 @@ export function App() {
 
   return (
     <div className="flex h-screen bg-surface-light dark:bg-surface-dark overflow-hidden">
+      {starting && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-slate-900" role="status">
+          <LotusLoader size={112} />
+          <p className="text-lg font-semibold text-slate-100">AiMitra</p>
+        </div>
+      )}
       {/* Sidebar */}
       {narrow && drawerOpen && <div className="fixed inset-0 z-30 bg-black/40" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
       <aside
@@ -340,7 +351,7 @@ export function App() {
         <div className="flex items-center justify-between h-16 px-4 border-b border-slate-200 dark:border-slate-700">
           {expanded && (
             <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-sm font-bold text-white shadow-sm">A</div>
+              <LotusLoader size={32} animate={false} />
               <span className="font-semibold text-slate-900 dark:text-slate-100">AiMitra</span>
             </div>
           )}
@@ -438,6 +449,7 @@ export function App() {
               loadingModel={loadingModel}
               onLoadLocal={(id) => void handleModelChange(id)}
               onOpenConnections={() => setView('connections')}
+              onOpenModels={() => setView('models')}
             />
             </ErrorBoundary>
           </div>
@@ -491,7 +503,7 @@ export function App() {
         <ApprovalHost />
 
         {/* Status Bar */}
-        {!narrow && <StatusBar />}
+        {!narrow && <ErrorBoundary><StatusBar /></ErrorBoundary>}
       </main>
     </div>
   )

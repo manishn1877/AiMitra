@@ -12,10 +12,12 @@ interface Props {
   onLoadLocal: (id: string) => void
   onOpenConnections: () => void
   align?: 'left' | 'right'
+  /** Open above the button, for use at the bottom of the screen. */
+  up?: boolean
 }
 
 /** The model menu shared by the chat header and the compare page: every provider in one list. */
-export function ModelPicker({ localModels, loadingModel, onLoadLocal, onOpenConnections, align = 'left' }: Props) {
+export function ModelPicker({ localModels, loadingModel, onLoadLocal, onOpenConnections, align = 'left', up = false }: Props) {
   const { all, providers, selected, select, refresh, loading } = useModelStore()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -56,8 +58,9 @@ export function ModelPicker({ localModels, loadingModel, onLoadLocal, onOpenConn
       {open && (
         <div
           className={cn(
-            'absolute z-40 mt-2 max-h-[70vh] w-80 animate-fade-in overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900',
+            'absolute z-40 max-h-[60vh] w-80 animate-fade-in overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900',
             align === 'right' ? 'right-0' : 'left-0',
+            up ? 'bottom-full mb-2' : 'mt-2',
           )}
           role="listbox"
         >

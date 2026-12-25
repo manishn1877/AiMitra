@@ -40,6 +40,7 @@ interface Props {
   loadingModel: string | null
   onLoadLocal: (id: string) => void
   onOpenConnections: () => void
+  onOpenModels: () => void
 }
 
 function download(name: string, text: string, mime: string) {
@@ -53,7 +54,7 @@ function download(name: string, text: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnections }: Props) {
+export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnections, onOpenModels }: Props) {
   const { path, activeId, conversations, personas, adopt, switchBranch, fork } = useConvStore()
   const { selected, providers } = useModelStore()
   const ref = parseRef(selected)
@@ -305,7 +306,6 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* Header */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-700">
-        <ModelPicker localModels={localModels} loadingModel={loadingModel} onLoadLocal={onLoadLocal} onOpenConnections={onOpenConnections} />
         <select
           value={effectivePersona ?? ''}
           onChange={(e) => {
@@ -350,7 +350,13 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
             <div className="flex flex-col items-center py-16 text-center animate-fade-in">
               <LotusLoader size={56} animate={false} />
               <h1 className="mt-4 text-2xl font-semibold">How can I help?</h1>
-              <p className="mt-1 text-sm text-slate-500">{modelReady ? pickTip(dayNumber()) : 'Choose a model above, or add a provider in Connections.'}</p>
+              <p className="mt-1 text-sm text-slate-500">{modelReady ? pickTip(dayNumber()) : 'Pick a model in the message box, download one, or connect a provider.'}</p>
+              {!modelReady && (
+                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                  <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={onOpenModels}>Get a local model</button>
+                  <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={onOpenConnections}>Connect a provider</button>
+                </div>
+              )}
               {modelReady && (
                 <div className="mt-6 grid w-full gap-2 sm:grid-cols-2">
                   {starters.map((s) => (
@@ -452,7 +458,10 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
               ))}
             </div>
           )}
-          <div className="flex items-end gap-2 rounded-2xl border border-slate-300 bg-white p-2 shadow-sm focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20 dark:border-slate-600 dark:bg-slate-800">
+          <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-slate-300 bg-white p-2 shadow-sm focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20 dark:border-slate-600 dark:bg-slate-800">
+            <div className="order-last w-full">
+              <ModelPicker up localModels={localModels} loadingModel={loadingModel} onLoadLocal={onLoadLocal} onOpenConnections={onOpenConnections} />
+            </div>
             <div className="relative">
               <button type="button" onClick={() => setPlusOpen((o) => !o)} className="btn-ghost p-2" aria-label="Add to message" aria-expanded={plusOpen}>
                 <Plus className="h-5 w-5" />

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Five-item sidebar with page tabs; slide-over menu on narrow windows.
+- Dark theme is the default for new installs. Animated lotus while starting; lotus logo in the sidebar.
+- The model picker is in the message box.
+- One broken page no longer blanks the whole window.
+
 ### Security
 - **Behaviour change:** running code (Run, Terminal, project scripts, npm dev servers) is off until you allow it in Settings.
 - Adding or changing an MCP server command, or letting a tool run without asking, needs a native confirmation.
