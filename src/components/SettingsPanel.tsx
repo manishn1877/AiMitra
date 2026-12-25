@@ -16,6 +16,7 @@ interface Settings {
   gpuLayers: number
   batchSize: number
   quantizeKvCache: boolean
+  allowCodeExecution: boolean
   lowRamMode: boolean
 
   // UI settings
@@ -45,6 +46,7 @@ const DEFAULT_SETTINGS: Settings = {
   gpuLayers: 0,
   batchSize: 512,
   quantizeKvCache: true,
+  allowCodeExecution: false,
   lowRamMode: false,
   theme: 'system',
   autoScroll: true,
@@ -112,6 +114,8 @@ export function SettingsPanel() {
     setSaving(true)
     try {
       await invoke('save_settings', { settings })
+      // Rust may refuse a change (the confirmation dialog was cancelled), so show what was kept.
+      setSettings(await invoke<Settings>('get_settings'))
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (err) {
@@ -186,6 +190,25 @@ export function SettingsPanel() {
       )}
 
       <div className="space-y-6">
+        {/* Safety */}
+        <section>
+          <h4 className="font-medium text-slate-900 dark:text-slate-100 mb-2">Safety</h4>
+          <label className="flex items-start gap-3 text-sm text-slate-700 dark:text-slate-200">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={settings.allowCodeExecution}
+              onChange={(e) => handleChange('allowCodeExecution', e.target.checked)}
+            />
+            <span>
+              Allow running code
+              <span className="block text-slate-500 dark:text-slate-400">
+                Lets the Run button, project scripts and npm dev servers start programs. There is no sandbox: they get your full access to files and the network.
+              </span>
+            </span>
+          </label>
+        </section>
+
         {/* Model Parameters */}
         <section>
           <h4 className="font-medium text-slate-900 dark:text-slate-100 mb-4 flex items-center gap-2">

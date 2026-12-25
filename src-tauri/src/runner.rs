@@ -57,15 +57,32 @@ pub fn missing_runner_message(language: &str) -> String {
     }
 }
 
-pub fn lossy_truncated(bytes: &[u8]) -> String {
-    if bytes.len() <= MAX_RUN_OUTPUT_BYTES {
-        String::from_utf8_lossy(bytes).into_owned()
+/// The first bytes of a program's output and how much it wrote in total. The rest is read and
+/// thrown away, so a program that prints without end cannot fill the memory.
+async fn read_capped<R: tokio::io::AsyncRead + Unpin>(reader: Option<R>) -> (Vec<u8>, u64) {
+    use tokio::io::AsyncReadExt;
+    let (mut kept, mut total) = (Vec::new(), 0_u64);
+    let Some(mut reader) = reader else {
+        return (kept, total);
+    };
+    let mut buffer = [0_u8; 8192];
+    while let Ok(n) = reader.read(&mut buffer).await {
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        let room = MAX_RUN_OUTPUT_BYTES - kept.len();
+        kept.extend_from_slice(&buffer[..n.min(room)]);
+    }
+    (kept, total)
+}
+
+fn capped_text((kept, total): &(Vec<u8>, u64)) -> String {
+    let text = String::from_utf8_lossy(kept);
+    if *total > kept.len() as u64 {
+        format!("{text}\n... output truncated ({total} bytes in total)")
     } else {
-        format!(
-            "{}\n... output truncated ({} bytes in total)",
-            String::from_utf8_lossy(&bytes[..MAX_RUN_OUTPUT_BYTES]),
-            bytes.len()
-        )
+        text.into_owned()
     }
 }
 
@@ -107,30 +124,45 @@ pub async fn run_code_internal(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
+    crate::proc::own_group(&mut cmd);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 
-    let child = match cmd.spawn() {
+    let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(e) => {
             let _ = tokio::fs::remove_dir_all(&dir).await;
             return Err(format!("Could not start {}: {e}", runner.display()));
         }
     };
+    let pid = child.id().unwrap_or(0);
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
 
-    // If the timeout fires, the future (and the child it owns) is dropped and
-    // kill_on_drop terminates the process.
-    let outcome = tokio::time::timeout(limit, child.wait_with_output()).await;
+    let outcome = {
+        let finished =
+            async { tokio::join!(child.wait(), read_capped(stdout), read_capped(stderr)) };
+        tokio::pin!(finished);
+        let outcome = tokio::time::timeout(limit, &mut finished).await;
+        if outcome.is_err() {
+            // Kill the whole tree while the parent is still there to be found.
+            crate::proc::kill_tree(pid);
+        }
+        outcome
+    };
+    if outcome.is_err() {
+        let _ = child.kill().await;
+    }
     let _ = tokio::fs::remove_dir_all(&dir).await;
 
     match outcome {
-        Ok(Ok(output)) => Ok(RunResult {
-            stdout: lossy_truncated(&output.stdout),
-            stderr: lossy_truncated(&output.stderr),
-            exit_code: output.status.code(),
+        Ok((Ok(status), stdout, stderr)) => Ok(RunResult {
+            stdout: capped_text(&stdout),
+            stderr: capped_text(&stderr),
+            exit_code: status.code(),
             timed_out: false,
         }),
-        Ok(Err(e)) => Err(format!("The program could not be run: {e}")),
+        Ok((Err(e), _, _)) => Err(format!("The program could not be run: {e}")),
         Err(_) => Ok(RunResult {
             stdout: String::new(),
             stderr: format!(
@@ -144,7 +176,12 @@ pub async fn run_code_internal(
 }
 
 #[tauri::command]
-pub async fn run_code(language: String, code: String) -> Result<RunResult, String> {
+pub async fn run_code(
+    state: State<'_, Arc<AppState>>,
+    language: String,
+    code: String,
+) -> Result<RunResult, String> {
+    crate::consent::require_code_execution(state.settings.read().await.allow_code_execution)?;
     run_code_internal(&language, &code, RUN_TIMEOUT).await
 }
 
@@ -164,7 +201,12 @@ pub fn terminal_script(runner: &Path, file: &Path, title: &str) -> String {
 /// Runs Python or JavaScript in a real console window. Programs that ask for keyboard input
 /// (for example a calculator using input()) work there, which the in-app Run button cannot do.
 #[tauri::command]
-pub async fn run_in_terminal(language: String, code: String) -> Result<String, String> {
+pub async fn run_in_terminal(
+    state: State<'_, Arc<AppState>>,
+    language: String,
+    code: String,
+) -> Result<String, String> {
+    crate::consent::require_code_execution(state.settings.read().await.allow_code_execution)?;
     if !cfg!(target_os = "windows") {
         return Err(
             "Running in a separate terminal is only available on Windows for now. Use the Run button instead."

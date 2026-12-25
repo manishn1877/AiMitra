@@ -400,7 +400,7 @@ pub async fn chat_stream(
     match outcome {
         Ok(outcome) => {
             let elapsed_ms = started.elapsed().as_millis() as u64;
-            let tokens_per_second = outcome.server_tps.unwrap_or_else(|| {
+            let tokens_per_second = outcome.server_tps.unwrap_or({
                 if elapsed_ms > 0 {
                     outcome.chunks as f32 / (elapsed_ms as f32 / 1000.0)
                 } else {

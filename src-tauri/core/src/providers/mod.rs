@@ -381,7 +381,7 @@ async fn drive(
     drop(stream); // closes the connection when stopping early
 
     let duration_ms = start.elapsed().as_millis() as u64;
-    let tps = acc.tps.or_else(|| match (acc.completion, duration_ms) {
+    let tps = acc.tps.or(match (acc.completion, duration_ms) {
         (Some(n), ms) if ms > 0 => Some(n as f32 * 1000.0 / ms as f32),
         _ => None,
     });

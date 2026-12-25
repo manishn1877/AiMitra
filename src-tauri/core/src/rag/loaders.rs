@@ -455,11 +455,9 @@ fn docx_xml_to_text(xml: &str) -> Result<String> {
                 }
                 _ => {}
             },
-            Ok(Event::Text(t)) => {
+            Ok(e @ (Event::Text(_) | Event::GeneralRef(_))) => {
                 if in_t {
-                    if let Ok(s) = t.unescape() {
-                        para.push_str(&s);
-                    }
+                    para.push_str(&crate::rag::office::event_text(&e)?.unwrap_or_default());
                 }
             }
             Ok(Event::End(e)) => match e.local_name().as_ref() {

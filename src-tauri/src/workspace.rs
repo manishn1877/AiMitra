@@ -663,7 +663,9 @@ pub struct GitStatus {
 
 fn git(root: &Path, args: &[&str]) -> Result<(bool, String), String> {
     let mut cmd = Command::new("git");
-    cmd.arg("-C")
+    // A repository's own config must not be able to start a program just by being viewed.
+    cmd.args(["-c", "core.fsmonitor=false"])
+        .arg("-C")
         .arg(root)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
