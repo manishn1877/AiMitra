@@ -62,12 +62,34 @@ fn numbered(a: &Archive<'_>, prefix: &str) -> Vec<(u32, String)> {
     let mut v: Vec<(u32, String)> = a
         .file_names()
         .filter_map(|n| {
+            let n = n.ok()?;
             let rest = n.strip_prefix(prefix)?.strip_suffix(".xml")?;
             Some((rest.parse::<u32>().ok()?, n.to_string()))
         })
         .collect();
     v.sort();
     v
+}
+
+/// The text an event stands for: plain text, or an entity such as `&amp;` or `&#233;`
+/// (which the XML parser reports separately).
+pub(crate) fn event_text(event: &Event<'_>) -> Result<Option<String>> {
+    let bad = |e: &dyn std::fmt::Display| Error::Invalid(format!("bad xml: {e}"));
+    Ok(match event {
+        Event::Text(t) => Some(t.decode().map_err(|e| bad(&e))?.into_owned()),
+        Event::GeneralRef(r) => Some(match r.resolve_char_ref().map_err(|e| bad(&e))? {
+            Some(c) => c.to_string(),
+            None => match &*r.decode().map_err(|e| bad(&e))? {
+                "amp" => "&".into(),
+                "lt" => "<".into(),
+                "gt" => ">".into(),
+                "quot" => "\"".into(),
+                "apos" => "'".into(),
+                other => format!("&{other};"),
+            },
+        }),
+        _ => None,
+    })
 }
 
 // ---------------------------------------------------------------- PPTX
@@ -122,10 +144,9 @@ fn drawing_text(xml: &str) -> Result<String> {
                 _ => {}
             },
             Ok(Event::Empty(e)) if e.local_name().as_ref() == b"br" => out.push('\n'),
-            Ok(Event::Text(t)) if in_t => out.push_str(
-                &t.unescape()
-                    .map_err(|e| Error::Invalid(format!("bad xml: {e}")))?,
-            ),
+            Ok(e @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
+                out.push_str(&event_text(&e)?.unwrap_or_default())
+            }
             Ok(Event::Eof) => break,
             Err(e) => return Err(Error::Invalid(format!("bad xml: {e}"))),
             _ => {}
@@ -191,7 +212,7 @@ fn attr(e: &quick_xml::events::BytesStart<'_>, key: &[u8]) -> Option<String> {
     e.attributes()
         .flatten()
         .find(|a| a.key.local_name().as_ref() == key)
-        .and_then(|a| a.unescape_value().ok())
+        .and_then(|a| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok())
         .map(|v| v.into_owned())
 }
 
@@ -252,10 +273,9 @@ fn shared_strings(xml: &str) -> Result<Vec<String>> {
                 b"t" => in_t = false,
                 _ => {}
             },
-            Ok(Event::Text(t)) if in_t => cur.push_str(
-                &t.unescape()
-                    .map_err(|e| Error::Invalid(format!("bad xml: {e}")))?,
-            ),
+            Ok(e @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
+                cur.push_str(&event_text(&e)?.unwrap_or_default())
+            }
             Ok(Event::Eof) => break,
             Err(e) => return Err(Error::Invalid(format!("bad shared strings: {e}"))),
             _ => {}
@@ -285,10 +305,9 @@ fn sheet_rows(xml: &str, shared: &[String]) -> Result<Vec<String>> {
                 b"t" if in_is => in_t = true,
                 _ => {}
             },
-            Ok(Event::Text(t)) if in_v || in_t => value.push_str(
-                &t.unescape()
-                    .map_err(|e| Error::Invalid(format!("bad xml: {e}")))?,
-            ),
+            Ok(e @ (Event::Text(_) | Event::GeneralRef(_))) if in_v || in_t => {
+                value.push_str(&event_text(&e)?.unwrap_or_default())
+            }
             Ok(Event::End(e)) => match e.local_name().as_ref() {
                 b"v" => in_v = false,
                 b"t" => in_t = false,
@@ -402,6 +421,12 @@ pub(crate) mod fixtures {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entities_survive_in_slide_text() {
+        let xml = "<a:p><a:r><a:t>R&amp;D &lt;b&gt; caf&#233; &#x41;</a:t></a:r></a:p>";
+        assert_eq!(drawing_text(xml).unwrap(), "R&D <b> caf\u{e9} A");
+    }
 
     #[test]
     fn pptx_slides_in_numeric_order_with_notes() {

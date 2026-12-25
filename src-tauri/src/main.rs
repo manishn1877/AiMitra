@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 mod agent_gate;
 mod chat;
+mod consent;
 mod engine;
 mod exec_policy;
 mod hub;
@@ -16,6 +17,7 @@ mod hub_data;
 mod offline;
 mod offline_files;
 mod power;
+mod proc;
 mod project_commands;
 mod project_index;
 mod projects;
@@ -57,7 +59,7 @@ use runner::*;
 // ============================================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 struct Settings {
     model: String,
     #[serde(alias = "context_length")]
@@ -95,6 +97,8 @@ struct Settings {
     low_ram_mode: bool,
     #[serde(alias = "quantize_kv_cache")]
     quantize_kv_cache: bool,
+    /// Off by default: there is no sandbox. Turning it on needs a native confirmation.
+    allow_code_execution: bool,
 }
 
 impl Default for Settings {
@@ -121,6 +125,7 @@ impl Default for Settings {
             thermal_throttle_enabled: true,
             low_ram_mode: false,
             quantize_kv_cache: true, // Enabled by default for RAM savings
+            allow_code_execution: false,
         }
     }
 }
@@ -325,7 +330,19 @@ async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<Settings, Strin
 }
 
 #[tauri::command]
-async fn save_settings(state: State<'_, Arc<AppState>>, settings: Settings) -> Result<(), String> {
+async fn save_settings(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    mut settings: Settings,
+) -> Result<(), String> {
+    let was_allowed = state.settings.read().await.allow_code_execution;
+    if settings.allow_code_execution && !was_allowed {
+        settings.allow_code_execution = consent::confirm(
+            &app,
+            "Allow running code?",
+            "Code from AI replies and project scripts will run with your full access to your files and network. AiMitra has no sandbox. Only allow this if you read code before running it.".to_string(),
+        );
+    }
     *state.settings.write().await = settings.clone();
 
     // Restart API server if port changed
@@ -1776,12 +1793,46 @@ mod tests {
         assert_eq!(extension_for("exe"), "txt");
     }
 
+    #[tokio::test]
+    async fn long_output_is_truncated_while_it_is_read() {
+        let code = format!("print('a' * {})", MAX_RUN_OUTPUT_BYTES + 10);
+        let result = run_code_internal("python", &code, Duration::from_secs(20))
+            .await
+            .unwrap();
+        assert!(result.stdout.contains("output truncated"));
+        assert!(result.stdout.len() < MAX_RUN_OUTPUT_BYTES + 100);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_also_stops_programs_the_code_started() {
+        let marker = std::env::temp_dir().join(format!("aimitra-tree-{}", uuid::Uuid::new_v4()));
+        let code = format!(
+            "import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3); open({:?}, \"w\")'])\ntime.sleep(30)",
+            marker.display().to_string()
+        );
+        let result = run_code_internal("python", &code, Duration::from_secs(1))
+            .await
+            .unwrap();
+        assert!(result.timed_out);
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert!(!marker.exists(), "the child process outlived the timeout");
+    }
+
     #[test]
-    fn long_output_is_truncated() {
-        let big = vec![b'a'; MAX_RUN_OUTPUT_BYTES + 10];
-        let text = lossy_truncated(&big);
-        assert!(text.contains("output truncated"));
-        assert!(text.len() < big.len() + 100);
+    fn settings_saved_by_an_older_version_still_load() {
+        let old: Settings = serde_json::from_str(r#"{"model":"m","port":1234}"#).unwrap();
+        assert_eq!((old.model.as_str(), old.port), ("m", 1234));
+        assert!(!old.allow_code_execution);
+    }
+
+    #[test]
+    fn a_download_must_match_the_published_digest() {
+        let good = format!("sha256:{}", "ab".repeat(32));
+        assert!(digest_matches(Some(&good), &"AB".repeat(32)));
+        assert!(!digest_matches(Some(&good), &"cd".repeat(32)));
+        assert!(!digest_matches(Some("md5:123"), "123"));
+        assert!(!digest_matches(None, &"ab".repeat(32)));
     }
 
     #[tokio::test]

@@ -239,7 +239,11 @@ pub fn project_run_script(dir: &Path, programs: &[(PathBuf, Vec<String>)], title
 
 /// Runs one file of a saved project: scripts in a console window, web pages in your browser.
 #[tauri::command]
-pub async fn run_project(dir: String, entry: String) -> Result<String, String> {
+pub async fn run_project(
+    state: State<'_, Arc<AppState>>,
+    dir: String,
+    entry: String,
+) -> Result<String, String> {
     if !cfg!(target_os = "windows") {
         return Err("Running projects is only available on Windows for now. Open the folder in VS Code instead.".to_string());
     }
@@ -264,9 +268,10 @@ pub async fn run_project(dir: String, entry: String) -> Result<String, String> {
 
     match plan {
         RunPlan::OpenInBrowser => {
-            let mut cmd = tokio::process::Command::new("cmd");
+            // Explorer takes the path as it is; `cmd /C start` would treat `&` in a name as a command.
+            let mut cmd = tokio::process::Command::new("explorer");
             scrub_env(&mut cmd);
-            cmd.arg("/C").arg("start").arg("").arg(&full);
+            cmd.arg(&full);
             #[cfg(windows)]
             cmd.creation_flags(0x0800_0000);
             cmd.spawn()
@@ -274,6 +279,9 @@ pub async fn run_project(dir: String, entry: String) -> Result<String, String> {
             Ok("Opened in your browser.".to_string())
         }
         RunPlan::Commands(commands) => {
+            crate::consent::require_code_execution(
+                state.settings.read().await.allow_code_execution,
+            )?;
             let mut resolved = Vec::new();
             for command in commands {
                 let name = command[0].clone();

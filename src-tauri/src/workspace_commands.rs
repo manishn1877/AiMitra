@@ -262,19 +262,6 @@ fn resolve_program(plan: &DevPlan) -> Result<PathBuf, String> {
     }
 }
 
-#[cfg(windows)]
-async fn kill_tree(pid: Option<u32>) {
-    if let Some(pid) = pid {
-        let mut cmd = tokio::process::Command::new("taskkill");
-        cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
-        cmd.creation_flags(0x0800_0000);
-        let _ = cmd.output().await;
-    }
-}
-
-#[cfg(not(windows))]
-async fn kill_tree(_pid: Option<u32>) {}
-
 fn spawn_logger<R>(app: tauri::AppHandle, reader: R)
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
@@ -282,7 +269,7 @@ where
     tauri::async_runtime::spawn(async move {
         let mut lines = BufReader::new(reader).lines();
         while let Ok(Some(mut line)) = lines.next_line().await {
-            line.truncate(MAX_LOG_LINE);
+            crate::proc::truncate_at_boundary(&mut line, MAX_LOG_LINE);
             if let Some(url) = workspace::extract_local_url(&line) {
                 let _ = app.emit("devserver:url", DevUrl { url });
             }
@@ -307,6 +294,7 @@ async fn run_streamed(
         .stderr(std::process::Stdio::piped())
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
+    crate::proc::own_group(&mut cmd);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     let mut child = cmd
@@ -322,7 +310,7 @@ async fn run_streamed(
     tokio::select! {
         status = child.wait() => Ok(status.map(|s| s.success()).unwrap_or(false)),
         _ = stop.notified() => {
-            kill_tree(pid).await;
+            crate::proc::kill_tree(pid.unwrap_or(0));
             let _ = child.start_kill();
             let _ = child.wait().await;
             Ok(false)
@@ -348,6 +336,10 @@ pub async fn ws_dev_start(
         blocking(move || Ok(workspace::detect_dev_plan(&root))).await?
     }
     .ok_or("AiMitra could not find how to serve this project (no package.json scripts and no index.html).")?;
+    // Python's static file server runs no project code; npm scripts do.
+    if plan.program != "python" {
+        crate::consent::require_code_execution(state.settings.read().await.allow_code_execution)?;
+    }
     let program = resolve_program(&plan)?;
     let stop = Arc::new(Notify::new());
     let pid_slot = Arc::new(AtomicU32::new(0));
@@ -424,6 +416,7 @@ pub async fn ws_dev_start(
             .stderr(std::process::Stdio::piped())
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true);
+        crate::proc::own_group(&mut cmd);
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000);
         let mut child = match cmd.spawn() {
@@ -449,7 +442,7 @@ pub async fn ws_dev_start(
         let code = tokio::select! {
             status = child.wait() => status.ok().and_then(|s| s.code()),
             _ = stop.notified() => {
-                kill_tree(pid).await;
+                crate::proc::kill_tree(pid.unwrap_or(0));
                 let _ = child.start_kill();
                 let _ = child.wait().await;
                 None
@@ -483,16 +476,7 @@ pub fn stop_dev_server(state: &AppState) {
     if let Some(server) = state.dev_server.lock().as_ref() {
         server.stop.notify_one();
         // The async task may not get time to run before the process exits, so kill directly.
-        #[cfg(windows)]
-        {
-            let pid = server.pid.load(Ordering::SeqCst);
-            if pid != 0 {
-                let mut cmd = std::process::Command::new("taskkill");
-                cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
-                std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
-                let _ = cmd.output();
-            }
-        }
+        crate::proc::kill_tree(server.pid.load(Ordering::SeqCst));
     }
 }
 

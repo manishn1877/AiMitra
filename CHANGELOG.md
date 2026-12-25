@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- **Behaviour change:** running code (Run, Terminal, project scripts, npm dev servers) is off until you allow it in Settings.
+- Adding or changing an MCP server command, or letting a tool run without asking, needs a native confirmation.
+- Upgraded `zip`, `quick-xml`, `pdf-extract` and `rustix` to clear 9 `cargo audit` vulnerabilities.
+- The llama.cpp engine download must match GitHub's published SHA-256.
+- Opening a project web page no longer goes through `cmd`; `llama-server` is no longer picked up from a folder relative to where AiMitra was started.
+- Git status no longer runs a repository's `core.fsmonitor` program.
+
+### Fixed
+- A very long dev-server log line with non-English text could crash the log reader.
+- Timeouts and Stop left child processes running (all of them on Linux and macOS for dev servers).
+- Endless program output could use up memory.
+- Settings are written atomically; a damaged settings file is copied to `settings.json.corrupt`; settings from older versions keep their values.
+
 ## [0.4.0-beta.1] - 2026-12-22
 
 ### Also in this beta

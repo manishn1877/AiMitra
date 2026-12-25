@@ -45,5 +45,8 @@ tokio-util = "0.7"
 which = "8"
 aimitra-core = { path = "core" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(local_check)'] }

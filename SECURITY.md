@@ -1,8 +1,8 @@
 # Security Policy
 
-AiMitra runs entirely on your computer. It does not send your prompts or code anywhere.
-The only network traffic is downloading models from Hugging Face and the llama.cpp engine from
-GitHub, both on your request.
+With the built-in engine, prompts and code stay on your computer. Network traffic happens when you
+download a model or the engine, connect a cloud provider or MCP server, let an agent fetch a web
+page, or run `npm install`.
 
 ## Reporting a vulnerability
 
@@ -12,6 +12,7 @@ Include the steps to reproduce and the AiMitra version. You will get a reply wit
 
 ## Things to know
 
-- The "Run" button on code blocks executes Python or JavaScript **on your machine** after a one-time
-  confirmation. Only run code you have read.
+- Running code is off by default. If you allow it in Settings, the "Run" button executes Python or
+  JavaScript **on your machine** with your full access. There is no sandbox. Only run code you have read.
+- Cloud providers you connect receive the prompts you send to them.
 - Models are downloaded only from addresses listed in AiMitra's built-in model registry.

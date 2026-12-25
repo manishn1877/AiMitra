@@ -1382,8 +1382,18 @@ pub fn mcp_get_config(hub: State<'_, Arc<Hub>>) -> String {
 }
 
 #[tauri::command]
-pub async fn mcp_set_config(hub: State<'_, Arc<Hub>>, json_text: String) -> Result<(), String> {
+pub async fn mcp_set_config(
+    app: AppHandle,
+    hub: State<'_, Arc<Hub>>,
+    json_text: String,
+) -> Result<(), String> {
     let cfg = McpConfig::from_json(&json_text).map_err(s)?;
+    let powers = crate::consent::mcp_new_powers(&hub.mcp.config(), &cfg);
+    if !powers.is_empty()
+        && !crate::consent::confirm(&app, "Allow these tool servers?", powers.join("\n"))
+    {
+        return Err("The tool server changes were cancelled.".to_string());
+    }
     hub.mcp.set_config(cfg).await.map_err(s)?;
     hub.persist_mcp()
 }
@@ -1415,12 +1425,22 @@ pub fn mcp_tools(hub: State<'_, Arc<Hub>>) -> Value {
 }
 
 #[tauri::command]
-pub fn mcp_set_policy(
+pub async fn mcp_set_policy(
+    app: AppHandle,
     hub: State<'_, Arc<Hub>>,
     server: String,
     tool: String,
     policy: Option<aimitra_core::mcp::ToolPolicy>,
 ) -> Result<(), String> {
+    if policy == Some(aimitra_core::mcp::ToolPolicy::Allow)
+        && !crate::consent::confirm(
+            &app,
+            "Stop asking for this tool?",
+            format!("{server}: {tool} will run without asking."),
+        )
+    {
+        return Err("The tool will keep asking.".to_string());
+    }
     hub.mcp.set_tool_policy(&server, &tool, policy).map_err(s)?;
     hub.persist_mcp()
 }

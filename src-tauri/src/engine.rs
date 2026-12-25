@@ -27,6 +27,13 @@ pub fn pick_windows_cpu_asset(assets: &[(String, String)], arch: &str) -> Option
         .cloned()
 }
 
+/// GitHub publishes `sha256:<hex>` for each release file. No digest means no install.
+pub fn digest_matches(published: Option<&str>, actual_hex: &str) -> bool {
+    published
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .is_some_and(|d| d.eq_ignore_ascii_case(actual_hex))
+}
+
 pub fn find_file_named(dir: &Path, file_name: &str, depth: u32) -> Option<PathBuf> {
     let entries = std::fs::read_dir(dir).ok()?;
     for entry in entries.flatten() {
@@ -164,6 +171,12 @@ pub async fn install_engine(
         return Err("Refusing to download the engine from an unexpected address.".to_string());
     }
 
+    let digest = release["assets"]
+        .as_array()
+        .and_then(|list| list.iter().find(|a| a["name"] == asset_name.as_str()))
+        .and_then(|a| a["digest"].as_str())
+        .map(str::to_string);
+
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|e| format!("Could not create the engine folder: {e}"))?;
@@ -224,6 +237,17 @@ pub async fn install_engine(
         return Err("The downloaded engine file is not a valid zip archive.".to_string());
     }
 
+    let actual = sha256_of_file(zip_path.clone())
+        .await
+        .map_err(|e| format!("Could not verify the engine: {e:#}"))?;
+    if !digest_matches(digest.as_deref(), &actual) {
+        let _ = tokio::fs::remove_file(&zip_path).await;
+        return Err(
+            "The engine download does not match the checksum GitHub published, so it was not installed."
+                .to_string(),
+        );
+    }
+
     emit("extracting", 99.0);
     let zip_final = dir.join(&asset_name);
     let _ = tokio::fs::remove_file(&zip_final).await;
@@ -278,8 +302,6 @@ pub fn find_llama_binary(engine_dir: Option<&Path>) -> Option<PathBuf> {
     let candidates = vec![
         "llama-server",
         "llama-server.exe",
-        "./llama.cpp/build/bin/llama-server",
-        "./llama.cpp/build/bin/Release/llama-server.exe",
         "C:/Program Files/llama.cpp/llama-server.exe",
         "/usr/local/bin/llama-server",
     ];
@@ -355,10 +377,18 @@ pub async fn save_settings_to_disk(
     std::fs::create_dir_all(&config_dir).map_err(|e| e.to_string())?;
     let settings_path = config_dir.join("settings.json");
     let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    tokio::fs::write(settings_path, json)
+    write_atomic(&settings_path, &json).await
+}
+
+/// Writes beside the file and renames, so a crash cannot leave half a settings file.
+pub async fn write_atomic(path: &Path, contents: &str) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    tokio::fs::write(&tmp, contents)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(())
+    tokio::fs::rename(&tmp, path)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 pub async fn load_settings_from_disk(state: &Arc<AppState>) -> Result<(), String> {
@@ -368,7 +398,15 @@ pub async fn load_settings_from_disk(state: &Arc<AppState>) -> Result<(), String
         let json = tokio::fs::read_to_string(settings_path)
             .await
             .map_err(|e| e.to_string())?;
-        let settings: Settings = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        let settings: Settings = match serde_json::from_str(&json) {
+            Ok(settings) => settings,
+            Err(e) => {
+                // Keep the damaged file for the user; the next save would otherwise replace it.
+                let backup = config_dir.join("settings.json.corrupt");
+                let _ = tokio::fs::copy(config_dir.join("settings.json"), backup).await;
+                return Err(e.to_string());
+            }
+        };
         *state.settings.write().await = settings;
     }
     Ok(())

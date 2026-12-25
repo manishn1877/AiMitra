@@ -21,9 +21,9 @@ url = "2"
 parking_lot = "0.13"
 tracing = "0.1"
 # --- document loaders (rag) ---
-zip = { version = "2", default-features = false, features = ["deflate"] }
-quick-xml = "0.37"
-pdf-extract = "0.7"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.41"
+pdf-extract = "0.12"
 which = "8"
 # --- add module-specific dependencies below this line ---
 
