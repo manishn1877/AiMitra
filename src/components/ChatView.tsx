@@ -304,7 +304,7 @@ export function ChatView({ localModels, loadingModel, onLoadLocal, onOpenConnect
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* Header */}
-      <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-2.5 dark:border-slate-700">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-700">
         <ModelPicker localModels={localModels} loadingModel={loadingModel} onLoadLocal={onLoadLocal} onOpenConnections={onOpenConnections} />
         <select
           value={effectivePersona ?? ''}
