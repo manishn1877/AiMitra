@@ -14,7 +14,8 @@ See `MASTER_AUDIT.md` (F1 to F9) and `CHANGELOG.md` under Unreleased. New module
 
 ## Tests (Linux, cloud container)
 `cargo test`, `cargo fmt --check`, `clippy -D warnings`, `cargo audit` (no vulnerabilities,
-warnings remain), `npm run build`, `npm test`. CI results are on the pull request.
+warnings remain), `npm run build`, `npm test`. GitHub CI run 51727302941 on commit c2fcb16 passed all jobs,
+including the Windows and Linux app builds.
 
 ## Status
 | Area | Status |
