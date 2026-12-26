@@ -5,13 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Web version (unreleased)
+## [Unreleased]
 
+## [0.5.0-beta.1] - 2026-12-26
+
+Beta. The installers are unsigned and have not been tried on a clean Windows machine.
+
+### Added
+- Five starter skills: **Library → Personalise → Add starter skills**.
+
+### Web version
 - Five starter skills in both apps; the web app now formats code with a Copy button and can search chats.
 - Web: Google and GitHub sign-in (when enabled), and a limit of 50 messages per account in place of 50 a day.
 - New chat-only web app in `web/`. The GitHub Pages workflow is replaced by a Cloudflare deploy, which also serves the old landing page at `/about`.
-
-## [Unreleased]
 
 ### Changed
 - Five-item sidebar with page tabs; slide-over menu on narrow windows.
