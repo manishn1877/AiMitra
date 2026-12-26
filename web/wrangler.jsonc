@@ -1,0 +1,9 @@
+{
+  "name": "aimitra-web",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "ai": { "binding": "AI" },
+  // Both values are public by design: Row Level Security protects the data.
+  "vars": { "SUPABASE_URL": "https://giijaypstaqqedqfwbqi.supabase.co", "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_gPsx_fAeUl4yAvSLFS1jyA_1mWcj35J", "DAILY_LIMIT": "50" }
+}
