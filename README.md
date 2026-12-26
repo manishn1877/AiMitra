@@ -46,7 +46,7 @@ There is also a [web version](#web-version) that needs an account.
 |:---:|:---:|:---:|
 | <img src="docs/images/web-chat.png" alt="Web chat with a coding answer" width="340"> | <img src="docs/images/web-compare.png" alt="Two model answers side by side" width="340"> | <img src="docs/images/web-phone.png" alt="Web chat on a phone" width="150"> |
 
-<sub>Captured from the real interface with sample data. The desktop screens show the newest code on <code>main</code>; the current installer still has the earlier layout.</sub>
+<sub>Captured from the real interface with sample data. The desktop screens show the layout in v0.5.0-beta.1.</sub>
 
 </div>
 
