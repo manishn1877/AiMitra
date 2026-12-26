@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D6.svg)](https://github.com/manishn1877/AiMitra/releases)
 
-[Download](https://github.com/manishn1877/AiMitra/releases/latest) · [Quick start](#quick-start) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Web app](https://aimitra-web.manishn1877.workers.dev) · [Download](https://github.com/manishn1877/AiMitra/releases/latest) · [Quick start](#quick-start) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -22,7 +22,7 @@ A lighter, chat-only version for the browser lives in [`web/`](web/README.md). I
 with Supabase for sign-in and saved chats. Unlike the desktop app, it **does need an account**, and messages
 are processed in the cloud by Cloudflare Workers AI.
 
-Address once deployed: <https://aimitra-web.manishn1877.workers.dev> (not live until the first deploy succeeds).
+**Open it: <https://aimitra-web.manishn1877.workers.dev>**
 
 ## Why AiMitra
 
