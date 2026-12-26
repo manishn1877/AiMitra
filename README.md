@@ -1,15 +1,52 @@
 <div align="center">
 
-# AiMitra
+<img src="docs/images/banner.svg" alt="AiMitra: your AI friend for small computers" width="100%">
 
 **A private AI coding assistant for small computers: the desktop app runs on your CPU with no GPU, account or cloud.**
 There is also a [web version](#web-version) that needs an account.
 
 [![CI](https://github.com/manishn1877/AiMitra/actions/workflows/ci.yml/badge.svg)](https://github.com/manishn1877/AiMitra/actions/workflows/ci.yml)
+[![Deploy web](https://github.com/manishn1877/AiMitra/actions/workflows/deploy-web.yml/badge.svg)](https://github.com/manishn1877/AiMitra/actions/workflows/deploy-web.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows-0078D6.svg)](https://github.com/manishn1877/AiMitra/releases)
+[![Platform](https://img.shields.io/badge/desktop-Windows-0078D6.svg)](https://github.com/manishn1877/AiMitra/releases)
 
-[Web app](https://aimitra-web.manishn1877.workers.dev) · [Download](https://github.com/manishn1877/AiMitra/releases) · [Quick start](#quick-start) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+### [🌐 Try the web app](https://aimitra-web.manishn1877.workers.dev) &nbsp;·&nbsp; [⬇️ Download for Windows](https://github.com/manishn1877/AiMitra/releases) &nbsp;·&nbsp; [🤝 Contribute](CONTRIBUTING.md)
+
+[Screenshots](#screenshots) · [Why AiMitra](#why-aimitra) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Roadmap](#roadmap) · [Changelog](CHANGELOG.md)
+
+<img src="docs/images/demo.gif" alt="Demo: asking a coding question in the web app and comparing two models" width="800">
+
+<sub>Web app demo with sample replies.</sub>
+
+</div>
+
+## Desktop or web?
+
+| | 🖥️ Desktop app | 🌐 Web app |
+|---|---|---|
+| Where the AI runs | Your computer (or a provider you connect) | Cloudflare Workers AI |
+| Account | None | Email, Google or GitHub |
+| Works offline | ✅ with a downloaded model | ❌ |
+| Files, workspace, agents | ✅ | ❌ |
+| Message limit | None | 50 per account |
+
+## Screenshots
+
+<div align="center">
+
+**Desktop app**
+
+| Chat | Your documents |
+|:---:|:---:|
+| <img src="docs/images/desktop-home.png" alt="Desktop chat screen" width="420"> | <img src="docs/images/desktop-library.png" alt="Desktop knowledge library" width="420"> |
+
+**Web app**
+
+| Chat | Compare models | Phone |
+|:---:|:---:|:---:|
+| <img src="docs/images/web-chat.png" alt="Web chat with a coding answer" width="340"> | <img src="docs/images/web-compare.png" alt="Two model answers side by side" width="340"> | <img src="docs/images/web-phone.png" alt="Web chat on a phone" width="150"> |
+
+<sub>Captured from the real interface with sample data. The desktop screens show the newest code on <code>main</code>; the current installer still has the earlier layout.</sub>
 
 </div>
 
@@ -29,6 +66,14 @@ are processed in the cloud by Cloudflare Workers AI.
 - Deploys automatically from `main` with the [Deploy web](.github/workflows/deploy-web.yml) workflow
 
 **Open it: <https://aimitra-web.manishn1877.workers.dev>**
+
+```mermaid
+flowchart LR
+  U([You]) --> W[Cloudflare Worker]
+  W -->|checks sign-in and count| S[(Supabase)]
+  W --> A[Workers AI<br>Gemma or GLM]
+  U -->|sign in, saved chats| S
+```
 
 ## Why AiMitra
 

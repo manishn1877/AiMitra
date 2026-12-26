@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="AiMitra: your AI friend for small computers">
+<defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a93"/><stop offset="1" stop-color="#c23b9f"/></linearGradient><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5f8f"/><stop offset="1" stop-color="#a63bb0"/></linearGradient><linearGradient id="g3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e23fa0"/><stop offset="1" stop-color="#7b2fb3"/></linearGradient></defs>
+<rect width="1200" height="320" rx="20" fill="#0f172a"/>
+<g transform="translate(200 232) scale(2.2)"><path transform="rotate(-62)" d="M0 0 C-17 -18 -15 -48 0 -72 C15 -48 17 -18 0 0 Z" fill="url(#g3)" stroke="#fff" stroke-width="1.5"/><path transform="rotate(62)" d="M0 0 C-17 -18 -15 -48 0 -72 C15 -48 17 -18 0 0 Z" fill="url(#g3)" stroke="#fff" stroke-width="1.5"/><path transform="rotate(-30)" d="M0 0 C-17 -18 -15 -48 0 -72 C15 -48 17 -18 0 0 Z" fill="url(#g2)" stroke="#fff" stroke-width="1.5"/><path transform="rotate(30)" d="M0 0 C-17 -18 -15 -48 0 -72 C15 -48 17 -18 0 0 Z" fill="url(#g2)" stroke="#fff" stroke-width="1.5"/><path transform="rotate(0)" d="M0 0 C-17 -18 -15 -48 0 -72 C15 -48 17 -18 0 0 Z" fill="url(#g1)" stroke="#fff" stroke-width="1.5"/></g>
+<g font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" fill="#f1f5f9">
+<text x="390" y="142" font-size="84" font-weight="700">AiMitra</text>
+<text x="394" y="194" font-size="30" fill="#cbd5e1">Your AI friend for small computers</text>
+<text x="394" y="240" font-size="22" fill="#38bdf8">Runs offline on your CPU · Open source · Also on the web</text>
+</g></svg>
