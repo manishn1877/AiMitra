@@ -72,3 +72,12 @@ test('falls back to the other model and names the one that answered', async () =
   const down: Env = { ...env, AI: { run: async () => Promise.reject(new Error('down')) } }
   assert.equal((await worker.fetch(request(), down)).status, 503)
 })
+
+test('a named model is used alone, and saved instructions follow the system prompt', async () => {
+  database(200, 1)
+  const res = await ask({ ...hello, model: 'glm', instructions: 'Reply in Hindi' }, 't')
+  assert.match(res.headers.get('x-model')!, /glm/)
+  assert.match(ran.messages[0].content, /AiMitra[\s\S]*Reply in Hindi/)
+  const unknown = await ask({ ...hello, model: '__proto__' }, 't')
+  assert.match(unknown.headers.get('x-model')!, /gemma/)
+})

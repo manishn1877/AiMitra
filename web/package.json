@@ -4,12 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite build && wrangler dev",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && cp ../site/index.html dist/about.html",
     "test": "tsx --test worker/*.test.ts",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",
+    "lucide-react": "^0.577.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

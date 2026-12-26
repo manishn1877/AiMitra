@@ -1,14 +1,28 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
+import { FolderCode, Library as LibraryIcon, MessageSquare, Settings as SettingsIcon, Wrench } from 'lucide-react'
 import { LotusLoader } from '../../src/components/LotusLoader'
 import { readReply, recent, shortName } from './api'
+import { Compare, Library, Settings, Workspace, type Theme } from './pages'
 import './styles.css'
 
 type Chat = { id: string; title: string }
 type Message = { role: 'user' | 'assistant'; content: string; model?: string | null }
 
 const STARTERS = ['Explain an error message', 'Draft a polite email', 'Plan my study week', 'Review a piece of code']
+
+// The same five destinations, in the same order, as the desktop app's sidebar.
+const NAV = [['Chat', MessageSquare], ['Workspace', FolderCode], ['Library', LibraryIcon], ['Tools', Wrench], ['Settings', SettingsIcon]] as const
+type View = (typeof NAV)[number][0]
+
+const storedTheme = (): Theme => {
+  try {
+    return localStorage.getItem('theme') === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
 
 function Splash({ note }: { note?: string }) {
   return (
@@ -57,6 +71,16 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
   const [menu, setMenu] = useState(false)
   const [mode, setMode] = useState('auto')
   const [usage, setUsage] = useState('')
+  const [view, setView] = useState<View>('Chat')
+  const [theme, setTheme] = useState<Theme>(storedTheme)
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try {
+      localStorage.setItem('theme', theme)
+    } catch {
+      /* the choice then lasts until the page closes */
+    }
+  }, [theme])
   const end = useRef<HTMLDivElement>(null)
 
   const loadChats = async () => {
@@ -67,9 +91,10 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
   useEffect(() => void loadChats(), [])
   useEffect(() => {
     end.current?.scrollIntoView()
-  }, [messages])
+  }, [messages, view])
 
   const open = async (id: string | null) => {
+    setView('Chat')
     setActive(id)
     setMenu(false)
     setError('')
@@ -105,6 +130,19 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
 
+  /** One request to the Worker, with the caller's token and saved instructions. */
+  const post = async (mode: string, history: Message[], model?: string) => {
+    const current = (await db.auth.getSession()).data.session
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${current?.access_token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ mode, model, instructions: current?.user.user_metadata.instructions, messages: recent(history).map(({ role, content }) => ({ role, content })) }),
+    })
+    if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? 'The server did not answer.')
+    if (res.headers.has('x-used')) setUsage(`${res.headers.get('x-used')} of ${res.headers.get('x-limit')} messages used today`)
+    return res
+  }
+
   const send = async () => {
     const text = input.trim()
     if (!text || busy) return
@@ -112,17 +150,11 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
     setError('')
     const history: Message[] = [...messages, { role: 'user', content: text }]
     try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${(await db.auth.getSession()).data.session?.access_token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ mode, messages: recent(history).map(({ role, content }) => ({ role, content })) }),
-      })
-      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? 'The server did not answer.')
+      const res = await post(mode, history)
       setInput('')
       setMessages(history)
       const model = res.headers.get('x-model')
-      if (res.headers.has('x-used')) setUsage(`${res.headers.get('x-used')} of ${res.headers.get('x-limit')} messages used today`)
-      const reply = await readReply(res.body, (content) => setMessages([...history, { role: 'assistant', content, model }]))
+      const reply = await readReply(res.body!, (content) => setMessages([...history, { role: 'assistant', content, model }]))
       if (!reply) throw new Error('The model sent an empty reply. Please try again.')
       let id = active
       if (!id) {
@@ -149,7 +181,15 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
       <aside className={menu ? 'open' : ''}>
         <div className="brand"><LotusLoader size={28} animate={false} /> AiMitra</div>
         <button className="primary" disabled={busy} onClick={() => void open(null)}>New chat</button>
-        <nav aria-label="Chats">
+        <nav aria-label="Main navigation">
+          {NAV.map(([label, Icon]) => (
+            <button key={label} className={view === label ? 'item active' : 'item'} aria-current={view === label ? 'page' : undefined} onClick={() => { setView(label); setMenu(false) }}>
+              <Icon size={18} /> {label}
+            </button>
+          ))}
+        </nav>
+        <p className="muted">Chats</p>
+        <nav className="chats" aria-label="Chats">
           {chats.map((c) => (
             <div key={c.id} className={c.id === active ? 'row active' : 'row'}>
               <button disabled={busy} onClick={() => void open(c.id)}>{c.title}</button>
@@ -159,11 +199,19 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
         </nav>
         {usage && <p className="muted">{usage}</p>}
         <p className="muted">{session.user.email}</p>
-        <button className="link" onClick={() => void download()}>Download my chats</button>
-        <button className="link" onClick={() => void db.auth.signOut()}>Sign out</button>
       </aside>
       <main>
         <header><button aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>☰</button> AiMitra</header>
+        {view !== 'Chat' && (
+          <section className="page" onClick={() => setMenu(false)}>
+            {view === 'Workspace' && <Workspace />}
+            {view === 'Library' && <Library db={db} session={session} />}
+            {view === 'Tools' && <Compare ask={(q, model) => post('chat', [{ role: 'user', content: q }], model)} />}
+            {view === 'Settings' && <Settings db={db} session={session} theme={theme} setTheme={setTheme} usage={usage} download={() => void download()} />}
+            {error && <p role="alert">{error}</p>}
+          </section>
+        )}
+        {view === 'Chat' && <>
         <section onClick={() => setMenu(false)}>
           {messages.length === 0 && <div className="center"><LotusLoader size={56} animate={false} /><h1>How can I help?</h1>
             <div className="chips">{STARTERS.map((s) => <button key={s} onClick={() => setInput(s + ': ')}>{s}</button>)}</div>
@@ -189,6 +237,7 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
           <button className="primary" disabled={busy || !input.trim()} onClick={() => void send()}>Send</button>
           <p className="muted">Messages are processed by Cloudflare Workers AI and saved to your account. AI can be wrong.</p>
         </footer>
+        </>}
       </main>
     </div>
   )

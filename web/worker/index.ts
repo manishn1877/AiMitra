@@ -12,6 +12,10 @@ const GEMMA = '@cf/google/gemma-4-26b-a4b-it'
 
 export type Mode = 'chat' | 'code'
 
+/** The only models a caller may name, for comparing them. */
+const CHOICES: Record<string, string> = { gemma: GEMMA, glm: FLASH }
+const MAX_INSTRUCTIONS = 2_000
+
 const ROUTES: Record<Mode, { models: string[]; prompt: string }> = {
   chat: { models: [GEMMA, FLASH], prompt: 'You are AiMitra, a helpful assistant.' },
   code: {
@@ -55,9 +59,13 @@ async function chat(request: Request, env: Env): Promise<Response> {
 
   let messages: Message[] | null = null
   let requested: unknown
+  let picked: unknown
+  let instructions: unknown
   try {
-    const body = (await request.json()) as { mode?: unknown } | null
+    const body = (await request.json()) as { mode?: unknown; model?: unknown; instructions?: unknown } | null
     requested = body?.mode
+    picked = body?.model
+    instructions = body?.instructions
     messages = parseMessages(body)
   } catch {
     /* handled below */
@@ -76,10 +84,15 @@ async function chat(request: Request, env: Env): Promise<Response> {
   if (used > Number(env.DAILY_LIMIT)) return fail(429, `You have used today's ${env.DAILY_LIMIT} messages. The count resets at 00:00 UTC.`)
 
   const route = ROUTES[pickMode(requested, messages)]
-  for (const model of route.models) {
+  // A named model gets no backup, so a comparison never shows the same model twice.
+  const chosen = typeof picked === 'string' && Object.hasOwn(CHOICES, picked) ? CHOICES[picked] : undefined
+  // The caller's own preferences go after ours. They only shape the caller's own replies.
+  const own = typeof instructions === 'string' ? instructions.trim().slice(0, MAX_INSTRUCTIONS) : ''
+  const system = own ? `${route.prompt}\nThe user asks you to follow these preferences:\n${own}` : route.prompt
+  for (const model of chosen ? [chosen] : route.models) {
     try {
       const stream = await env.AI.run(model, {
-        messages: [{ role: 'system', content: route.prompt }, ...messages],
+        messages: [{ role: 'system', content: system }, ...messages],
         stream: true,
         max_tokens: 2048,
       })

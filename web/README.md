@@ -4,13 +4,15 @@ A chat-only web version of AiMitra. The desktop app does not depend on it.
 
 - **Cloudflare Worker** (`worker/`): serves the site, checks sign-in, counts messages and calls Workers AI.
 - **Supabase** (`supabase/`): sign-in and saved chats. Row Level Security keeps each user's chats private.
+- **Sidebar:** Chat, Workspace (points to the desktop app), Library (your standing instructions), Tools (compare two models) and Settings.
 - **Auto mode:** code questions and ordinary chat go to different models first. If one fails to start, the other answers. Each reply shows the model's name.
 
 ## Set up
 
 1. Create a Supabase project and apply `supabase/migrations/0001_chat.sql`.
 2. Put the project URL and **publishable** key in `wrangler.jsonc`. Never put a secret or service-role key there.
-3. `npm ci && npm run deploy`
+3. Deploy: add a Cloudflare API token (template **Edit Cloudflare Workers**) as the repository secret
+   `CLOUDFLARE_API_TOKEN`, then run the **Deploy web** workflow. From your own computer, `npm ci && npm run deploy` also works.
 4. In Supabase, set the Site URL to the deployed address.
 
 ## Check

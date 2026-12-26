@@ -16,6 +16,14 @@ AiMitra is a desktop chat app for coding help, in the spirit of Cursor or ChatGP
 your own machine. It is built for small laptops: 4–8 GB of RAM, no graphics card, limited disk space.
 Your code and questions never leave your computer.
 
+## Web version
+
+A lighter, chat-only version for the browser lives in [`web/`](web/README.md). It runs on Cloudflare Workers
+with Supabase for sign-in and saved chats. Unlike the desktop app, it **does need an account**, and messages
+are processed in the cloud by Cloudflare Workers AI.
+
+Address once deployed: <https://aimitra-web.manishn1877.workers.dev> (not live until the first deploy succeeds).
+
 ## Why AiMitra
 
 - **Private by design.** Prompts and code stay on your PC. The only downloads are the models and the engine, when you ask for them.
