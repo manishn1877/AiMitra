@@ -5,6 +5,8 @@ import { FolderCode, Library as LibraryIcon, MessageSquare, Settings as Settings
 import { LotusLoader } from '../../src/components/LotusLoader'
 import { readReply, recent, shortName } from './api'
 import { Compare, Library, Settings, Workspace, type Theme } from './pages'
+import { Reply } from './Reply'
+import { STARTER_SKILLS } from '../../src/lib/starterSkills'
 import './styles.css'
 
 type Chat = { id: string; title: string }
@@ -81,6 +83,7 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
   const [menu, setMenu] = useState(false)
   const [mode, setMode] = useState('auto')
   const [usage, setUsage] = useState('')
+  const [search, setSearch] = useState('')
   const [view, setView] = useState<View>('Chat')
   const [theme, setTheme] = useState<Theme>(storedTheme)
   useEffect(() => {
@@ -141,12 +144,12 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
   }
 
   /** One request to the Worker, with the caller's token and saved instructions. */
-  const post = async (mode: string, history: Message[], model?: string) => {
+  const post = async (mode: string, history: Message[], model?: string, skill = '') => {
     const current = (await db.auth.getSession()).data.session
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { authorization: `Bearer ${current?.access_token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ mode, model, instructions: current?.user.user_metadata.instructions, messages: recent(history).map(({ role, content }) => ({ role, content })) }),
+      body: JSON.stringify({ mode, model, instructions: [skill, current?.user.user_metadata.instructions].filter(Boolean).join('\n\n'), messages: recent(history).map(({ role, content }) => ({ role, content })) }),
     })
     if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? 'The server did not answer.')
     if (res.headers.has('x-used')) setUsage(`${res.headers.get('x-used')} of ${res.headers.get('x-limit')} messages used`)
@@ -156,11 +159,15 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
   const send = async () => {
     const text = input.trim()
     if (!text || busy) return
+    // "/name request" applies that skill to this message only.
+    const command = /^\/([a-z0-9-]+)(?:\s+|$)([\s\S]*)/.exec(text)
+    const skill = STARTER_SKILLS.find((s) => s.name === command?.[1])
+    if (skill && !command![2].trim()) return setError(`Add your request after /${skill.name}.`)
     setBusy(true)
     setError('')
     const history: Message[] = [...messages, { role: 'user', content: text }]
     try {
-      const res = await post(mode, history)
+      const res = await post(mode, history, undefined, skill?.body)
       setInput('')
       setMessages(history)
       const model = res.headers.get('x-model')
@@ -199,9 +206,9 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
             </button>
           ))}
         </nav>
-        <p className="muted">Chats</p>
+        <input type="search" aria-label="Search chats" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} />
         <nav className="chats" aria-label="Chats">
-          {chats.map((c) => (
+          {chats.filter((c) => c.title.toLowerCase().includes(search.trim().toLowerCase())).map((c) => (
             <div key={c.id} className={c.id === active ? 'row active' : 'row'}>
               <button disabled={busy} onClick={() => void open(c.id)}>{c.title}</button>
               <button disabled={busy} aria-label={`Delete ${c.title}`} onClick={() => void remove(c)}>×</button>
@@ -226,10 +233,12 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
         <section onClick={() => setMenu(false)}>
           {messages.length === 0 && <div className="center"><LotusLoader size={56} animate={false} /><h1>How can I help?</h1>
             <div className="chips">{STARTERS.map((s) => <button key={s} onClick={() => setInput(s + ': ')}>{s}</button>)}</div>
+            <p className="muted">Skills</p>
+            <div className="chips">{STARTER_SKILLS.map((s) => <button key={s.name} title={s.description} onClick={() => setInput(`/${s.name} `)}>/{s.name}</button>)}</div>
           </div>}
           {messages.map((m, i) => (
             <div key={i} className={`message ${m.role}`}>
-              {m.content || <span className="muted">Thinking…</span>}
+              {!m.content ? <span className="muted">Thinking…</span> : m.role === 'assistant' ? <Reply text={m.content} /> : m.content}
               {m.model && <small>{shortName(m.model)}</small>}
             </div>
           ))}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { api, type Skill } from '../lib/api'
+import { STARTER_SKILLS } from '../lib/starterSkills'
 import { Card, ErrorLine, Field, inputCls, msg } from './ui'
 
 const blank: Skill = { name: '', description: '', enabled: true, userInvocable: true, modelInvocable: true, body: '' }
@@ -35,6 +36,12 @@ export function SkillsSection() {
     }
   }
 
+  // Starters are only added by name, so a skill you already have is never overwritten.
+  const missing = STARTER_SKILLS.filter((s) => !skills.some((k) => k.name === s.name) && !problems.some(([n]) => n === s.name))
+  const addStarters = () => act(async () => {
+    for (const s of missing) await api.skillSave({ ...s, enabled: true, userInvocable: true, modelInvocable: true })
+  })
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between pt-4">
@@ -45,6 +52,9 @@ export function SkillsSection() {
         <button type="button" className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-sm" onClick={() => setForm({ ...blank, isNew: true })}><Plus className="h-4 w-4" /> New skill</button>
       </div>
       <ErrorLine>{error}</ErrorLine>
+      {dir && missing.length > 0 && (
+        <button type="button" className="btn-secondary px-3 py-1.5 text-sm" onClick={() => void addStarters()}>Add starter skills ({missing.length})</button>
+      )}
       {skills.length === 0 && !form && <p className="text-sm text-slate-500">No skills yet. Example: “code-review — review a change for bugs and unclear names”.</p>}
       {skills.map((k) => (
         <Card key={k.name} className="flex items-center gap-3">

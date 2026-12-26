@@ -173,6 +173,7 @@ Settings are stored per user: `%APPDATA%\aimitra\` on Windows, `~/Library/Applic
 - [x] Documents with citations, memory you can inspect, skills and model comparison
 - [x] Project-wide search (keyword index)
 - [x] Web version with sign-in and saved chats
+- [x] [Starter skills](skills/README.md) for both apps
 
 **Not done yet (help welcome)**
 

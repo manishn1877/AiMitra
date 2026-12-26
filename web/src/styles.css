@@ -50,3 +50,11 @@ footer p { width: 100%; text-align: center; }
 .lotus-petal { transform-box: fill-box; transform-origin: 50% 100%; animation: lotus-bloom 3.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
 @keyframes lotus-bloom { 0%, 100% { transform: rotate(calc(var(--r) * 0.12)) scale(.78); opacity: .75; } 50% { transform: rotate(var(--r)) scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .lotus-petal { animation: none; transform: rotate(var(--r)); } }
+
+.message p, .message ul, .message ol, .message h4 { margin: 0 0 8px; }
+.message p:last-of-type { margin-bottom: 0; }
+.code { position: relative; margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.code pre { margin: 0; padding: 32px 12px 12px; overflow-x: auto; white-space: pre; }
+.code button { position: absolute; top: 4px; right: 4px; font-size: 12px; }
+.message.assistant { white-space: normal; }
+.message.assistant p, .message.assistant li { white-space: pre-wrap; }

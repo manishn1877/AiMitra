@@ -1,39 +1,21 @@
 # Skills
 
-Skills are reusable operations for AiMitra, similar to slash commands but as standalone modules.
+A skill is a saved set of instructions. Type `/name` followed by your request. It is text only: nothing in a skill is ever run.
 
-## How Skills Work
+The folders here are the **starter skills**. The web app includes them; in the desktop app, add them with **Library → Personalise → Add starter skills**. You can also write your own there.
 
-Skills are defined as Markdown files with frontmatter metadata, allowing them to:
-- Be discovered and listed in the UI
-- Accept user input parameters
-- Execute backend commands
-- Return structured results
+## Format
 
-## Skill Definition Format
-
-```yaml
----
-name: skill-name
-title: Skill Title
-description: Brief description of what this skill does
-version: 1.0.0
-author: Your Name
-tags: [tag1, tag2]
-parameters:
-  - name: param1
-    type: string
-    description: Description of param1
-    required: true
-    default: "default value"
----
-
-## Description
-
-Markdown content describing the skill...
-
-## Usage
+`<name>/SKILL.md`, where `name` uses lowercase letters, digits and dashes:
 
 ```
-/skill-name param1=value
+---
+name: code-review
+description: One line saying when to use it
+---
+The instructions.
 ```
+
+Optional fields: `enabled`, `user-invocable`, `model-invocable` (each `true` or `false`).
+
+New starter skills are welcome. Keep them under 600 characters so they work in both apps.

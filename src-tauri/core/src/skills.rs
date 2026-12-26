@@ -311,6 +311,13 @@ mod tests {
     }
 
     #[test]
+    fn starter_skills_in_the_repository_load() {
+        let st = SkillStore::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills"));
+        assert!(st.problems().is_empty(), "{:?}", st.problems());
+        assert!(st.list().len() >= 5);
+    }
+
+    #[test]
     fn round_trips_and_defaults() {
         let s = sample("review");
         assert_eq!(parse("review", &render(&s)).unwrap(), s);

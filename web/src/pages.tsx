@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { readReply, shortName } from './api'
+import { Reply } from './Reply'
+import { STARTER_SKILLS } from '../../src/lib/starterSkills'
 
 export type Theme = 'dark' | 'light'
 
@@ -31,6 +33,9 @@ export function Library({ db, session }: { db: SupabaseClient; session: Session 
       <textarea rows={6} maxLength={2000} aria-label="Your instructions" value={text} onChange={(e) => { setText(e.target.value); setNote('') }} />
       <button className="primary" onClick={() => void save()}>Save instructions</button>
       {note && <p role="status">{note}</p>}
+      <h3>Skills</h3>
+      <p>Start a message with a skill’s name, for example <code>/debug-error</code> followed by the error.</p>
+      <ul>{STARTER_SKILLS.map((s) => <li key={s.name}><code>/{s.name}</code>: {s.description}</li>)}</ul>
     </>
   )
 }
@@ -69,7 +74,7 @@ export function Compare({ ask }: { ask: (question: string, model: string) => Pro
         {answers.map((a, i) => (
           <article key={i}>
             <h3>{a.model}</h3>
-            <div className="message">{a.text || '…'}</div>
+            <div className="message assistant">{a.text ? <Reply text={a.text} /> : '…'}</div>
           </article>
         ))}
       </div>

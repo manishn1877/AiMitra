@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Web version (unreleased)
 
+- Five starter skills in both apps; the web app now formats code with a Copy button and can search chats.
 - Web: Google and GitHub sign-in (when enabled), and a limit of 50 messages per account in place of 50 a day.
 - New chat-only web app in `web/`. The GitHub Pages workflow is replaced by a Cloudflare deploy, which also serves the old landing page at `/about`.
 

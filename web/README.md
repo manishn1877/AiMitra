@@ -4,6 +4,7 @@ A chat-only web version of AiMitra. The desktop app does not depend on it.
 
 - **Cloudflare Worker** (`worker/`): serves the site, checks sign-in, counts messages and calls Workers AI.
 - **Supabase** (`supabase/`): sign-in and saved chats. Row Level Security keeps each user's chats private.
+- **Skills:** the starter skills in [`../skills`](../skills/README.md), used by typing `/name`.
 - **Sidebar:** Chat, Workspace (points to the desktop app), Library (your standing instructions), Tools (compare two models) and Settings.
 - **Auto mode:** code questions and ordinary chat go to different models first. If one fails to start, the other answers. Each reply shows the model's name.
 
