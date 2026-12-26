@@ -2,19 +2,20 @@
 
 # AiMitra
 
-**A private AI coding assistant that runs on your own computer — CPU only, no GPU, no account, no cloud.**
+**A private AI coding assistant for small computers: the desktop app runs on your CPU with no GPU, account or cloud.**
+There is also a [web version](#web-version) that needs an account.
 
 [![CI](https://github.com/manishn1877/AiMitra/actions/workflows/ci.yml/badge.svg)](https://github.com/manishn1877/AiMitra/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D6.svg)](https://github.com/manishn1877/AiMitra/releases)
 
-[Web app](https://aimitra-web.manishn1877.workers.dev) · [Download](https://github.com/manishn1877/AiMitra/releases/latest) · [Quick start](#quick-start) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Web app](https://aimitra-web.manishn1877.workers.dev) · [Download](https://github.com/manishn1877/AiMitra/releases) · [Quick start](#quick-start) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
 AiMitra is a desktop chat app for coding help, in the spirit of Cursor or ChatGPT, but everything runs on
 your own machine. It is built for small laptops: 4–8 GB of RAM, no graphics card, limited disk space.
-Your code and questions never leave your computer.
+With the built-in engine your code and questions stay on your computer. They leave it only if you connect an outside provider such as Anthropic or Gemini.
 
 ## Web version
 
@@ -31,7 +32,7 @@ are processed in the cloud by Cloudflare Workers AI.
 
 ## Why AiMitra
 
-- **Private by design.** Prompts and code stay on your PC. The only downloads are the models and the engine, when you ask for them.
+- **Private by default.** With the built-in engine, prompts and code stay on your PC.
 - **Made for small computers.** Small quantized coding models, automatic CPU thread settings, a smaller memory window in low-RAM mode, and automatic unloading when you are idle or minimize the window.
 - **Zero setup for the engine.** On first use AiMitra downloads the official CPU build of [llama.cpp](https://github.com/ggml-org/llama.cpp) for you.
 - **Feels like a chat app.** Live streaming replies, a Stop button, regenerate, saved chat history with search, rename and Markdown export.
@@ -52,7 +53,7 @@ are processed in the cloud by Cloudflare Workers AI.
 
 ### Use the installer (Windows 10/11)
 
-1. Download the latest installer from [**Releases**](https://github.com/manishn1877/AiMitra/releases/latest) and run it.
+1. Download the newest installer (currently a beta) from [**Releases**](https://github.com/manishn1877/AiMitra/releases) and run it.
 2. Open AiMitra → **Models** → download a model (start with *Qwen2.5 Coder 1.5B*).
 3. When the download finishes the model activates itself. On the first activation AiMitra also downloads the llama.cpp engine.
 4. Ask a coding question in **Chat**.
@@ -118,18 +119,24 @@ Settings are stored per user: `%APPDATA%\aimitra\` on Windows, `~/Library/Applic
 
 ## Roadmap
 
-- [x] Streaming chat with a working Stop button
-- [x] Chat history, search, rename and export
-- [x] Run and open code from the chat
-- [x] Automatic engine install (Windows)
-- [x] Multi-file projects and live web preview
-- [x] Workspace: editor, Git, snapshots, dev server with a live link
-- [x] Agent Mode with approvals
-- [ ] In-app terminal
+**Done**
+
+- [x] Streaming chat, Stop, history, search and Markdown export
+- [x] On-device models with automatic engine install (Windows), or connect Ollama, LM Studio and cloud providers
+- [x] Multi-file projects, live preview, and a workspace with editor, Git and snapshots
+- [x] Agents and MCP tools that ask before acting
+- [x] Documents with citations, memory you can inspect, skills and model comparison
+- [x] Project-wide search (keyword index)
+- [x] Web version with sign-in and saved chats
+
+**Not done yet (help welcome)**
+
+- [ ] In-app terminal (today it opens a separate window)
 - [ ] Code-signed Windows installer
-- [ ] Smaller 0.5B model option
 - [ ] macOS and Linux installers
-- [x] Project-wide context (local keyword index; semantic/embedding search is planned)
+- [ ] A tested 0.5B model for 2-4 GB computers
+- [ ] Sandbox for running generated code
+- [ ] Meaning-based (embedding) search
 - [ ] VS Code extension for inline completions
 
 More detail: [docs/ROADMAP.md](docs/ROADMAP.md). Guides: [User guide](docs/USER_GUIDE.md) · [Offline install (USB)](docs/OFFLINE_INSTALL.md) · [Models](docs/MODEL_GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Security model](docs/SECURITY_MODEL.md).
@@ -139,15 +146,11 @@ Ideas and votes are welcome in [Issues](https://github.com/manishn1877/AiMitra/i
 ## Contributing
 
 Contributions of every size are welcome, from typo fixes to new features. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md) and look for issues labelled `good first issue`.
+[CONTRIBUTING.md](CONTRIBUTING.md).
 Please read the [Code of Conduct](CODE_OF_CONDUCT.md). Security problems: see [SECURITY.md](SECURITY.md).
 
-New contributors are very welcome, whether you write code, test on an old laptop, improve the docs or just tell us what confused you.
-
+- Testing on an old or slow computer is valuable: add your results to [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 - Browse [good first issues](https://github.com/manishn1877/AiMitra/labels/good%20first%20issue) and [help wanted](https://github.com/manishn1877/AiMitra/labels/help%20wanted).
-- Your first pull request takes about ten minutes: see [CONTRIBUTING.md](CONTRIBUTING.md).
-- Have a slow computer? Your test results are valuable: fill in the table in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-- Be kind: we follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

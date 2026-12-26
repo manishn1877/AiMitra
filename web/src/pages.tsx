@@ -5,7 +5,7 @@ import { readReply, shortName } from './api'
 
 export type Theme = 'dark' | 'light'
 
-const RELEASES = 'https://github.com/manishn1877/AiMitra/releases/latest'
+const RELEASES = 'https://github.com/manishn1877/AiMitra/releases'
 
 export function Workspace() {
   return (

@@ -95,6 +95,8 @@ async function chat(request: Request, env: Env): Promise<Response> {
         messages: [{ role: 'system', content: system }, ...messages],
         stream: true,
         max_tokens: 2048,
+        // Hidden reasoning made a five-word reply cost 40 to 90 times more of the free allowance.
+        chat_template_kwargs: { enable_thinking: false },
       })
       return new Response(stream, {
         headers: {

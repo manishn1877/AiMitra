@@ -164,6 +164,7 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
       setInput('')
       setMessages(history)
       const model = res.headers.get('x-model')
+      setMessages([...history, { role: 'assistant', content: '', model }])
       const reply = await readReply(res.body!, (content) => setMessages([...history, { role: 'assistant', content, model }]))
       if (!reply) throw new Error('The model sent an empty reply. Please try again.')
       let id = active
@@ -228,7 +229,7 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
           </div>}
           {messages.map((m, i) => (
             <div key={i} className={`message ${m.role}`}>
-              {m.content}
+              {m.content || <span className="muted">Thinking…</span>}
               {m.model && <small>{shortName(m.model)}</small>}
             </div>
           ))}
