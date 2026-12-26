@@ -7,7 +7,7 @@ const env: Env = {
   AI: { run: async (_m, input) => ((ran = input), new ReadableStream({ start: (c) => c.close() })) },
   SUPABASE_URL: 'https://db.test',
   SUPABASE_PUBLISHABLE_KEY: 'public',
-  DAILY_LIMIT: '2',
+  MESSAGE_LIMIT: '2',
 }
 const ask = (body: unknown, token?: string) =>
   worker.fetch(new Request('https://app.test/api/chat', { method: 'POST', body: JSON.stringify(body), headers: token ? { authorization: `Bearer ${token}` } : {} }), env)
@@ -29,7 +29,7 @@ test('refuses a system message and oversized input', async () => {
   assert.equal((await ask({ messages: [{ role: 'user', content: 'x'.repeat(24_001) }] }, 't')).status, 400)
 })
 
-test('enforces the daily limit', async () => {
+test('enforces the message limit', async () => {
   database(200, 3)
   assert.equal((await ask(hello, 't')).status, 429)
 })

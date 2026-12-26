@@ -33,11 +33,15 @@ function Splash({ note }: { note?: string }) {
   )
 }
 
-function SignIn({ db }: { db: SupabaseClient }) {
+const PROVIDERS = [['google', 'Google'], ['github', 'GitHub']] as const
+type Provider = (typeof PROVIDERS)[number][0]
+
+function SignIn({ db, providers }: { db: SupabaseClient; providers: Provider[] }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [creating, setCreating] = useState(false)
-  const [note, setNote] = useState('')
+  // A failed Google or GitHub sign-in comes back with the reason in the address.
+  const [note, setNote] = useState(() => new URLSearchParams(location.hash.slice(1) || location.search).get('error_description') ?? '')
   const [busy, setBusy] = useState(false)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -52,6 +56,12 @@ function SignIn({ db }: { db: SupabaseClient }) {
     <form className="center card" onSubmit={submit}>
       <LotusLoader size={64} animate={false} />
       <h1>{creating ? 'Create your account' : 'Sign in to AiMitra'}</h1>
+      {PROVIDERS.filter(([id]) => providers.includes(id)).map(([id, name]) => (
+        <button key={id} type="button" className="outline" onClick={() => void db.auth.signInWithOAuth({ provider: id, options: { redirectTo: location.origin } }).then(({ error }) => error && setNote(error.message))}>
+          Continue with {name}
+        </button>
+      ))}
+      {providers.length > 0 && <p className="muted">or use your email</p>}
       <input type="email" required autoComplete="email" placeholder="Email" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
       <input type="password" required minLength={8} autoComplete={creating ? 'new-password' : 'current-password'} placeholder="Password (8 or more characters)" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
       <button className="primary" disabled={busy}>{creating ? 'Create account' : 'Sign in'}</button>
@@ -139,7 +149,7 @@ function Chats({ db, session }: { db: SupabaseClient; session: Session }) {
       body: JSON.stringify({ mode, model, instructions: current?.user.user_metadata.instructions, messages: recent(history).map(({ role, content }) => ({ role, content })) }),
     })
     if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? 'The server did not answer.')
-    if (res.headers.has('x-used')) setUsage(`${res.headers.get('x-used')} of ${res.headers.get('x-limit')} messages used today`)
+    if (res.headers.has('x-used')) setUsage(`${res.headers.get('x-used')} of ${res.headers.get('x-limit')} messages used`)
     return res
   }
 
@@ -247,10 +257,18 @@ function App() {
   const [db, setDb] = useState<SupabaseClient | null>(null)
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [error, setError] = useState('')
+  const [providers, setProviders] = useState<Provider[]>([])
   useEffect(() => {
     fetch('/api/config')
       .then((r) => r.json())
-      .then(({ url, key }) => setDb(createClient(url, key)))
+      .then(({ url, key }) => {
+        setDb(createClient(url, key))
+        // Only offer the sign-in methods that are switched on in Supabase.
+        fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } })
+          .then((r) => r.json())
+          .then(({ external }) => setProviders(PROVIDERS.map(([id]) => id).filter((id) => external?.[id])))
+          .catch(() => {})
+      })
       .catch(() => setError('AiMitra is not set up yet. Please try again later.'))
   }, [])
   useEffect(() => {
@@ -259,7 +277,7 @@ function App() {
     return () => data.subscription.unsubscribe()
   }, [db])
   if (!db || session === undefined) return <Splash note={error || undefined} />
-  return session ? <Chats key={session.user.id} db={db} session={session} /> : <SignIn db={db} />
+  return session ? <Chats key={session.user.id} db={db} session={session} /> : <SignIn db={db} providers={providers} />
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

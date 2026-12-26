@@ -3,7 +3,7 @@ export interface Env {
   AI: { run(model: string, input: unknown): Promise<ReadableStream> }
   SUPABASE_URL: string
   SUPABASE_PUBLISHABLE_KEY: string
-  DAILY_LIMIT: string
+  MESSAGE_LIMIT: string
 }
 
 /** Both are on Workers AI. Each is the other's backup, so one failing does not end the chat. */
@@ -81,7 +81,7 @@ async function chat(request: Request, env: Env): Promise<Response> {
   if (counted.status === 401 || counted.status === 403) return fail(401, 'Your session has ended. Please sign in again.')
   if (!counted.ok) return fail(502, 'The database is not available. Try again in a minute.')
   const used = Number(await counted.json())
-  if (used > Number(env.DAILY_LIMIT)) return fail(429, `You have used today's ${env.DAILY_LIMIT} messages. The count resets at 00:00 UTC.`)
+  if (used > Number(env.MESSAGE_LIMIT)) return fail(429, `You have used all ${env.MESSAGE_LIMIT} messages for this account.`)
 
   const route = ROUTES[pickMode(requested, messages)]
   // A named model gets no backup, so a comparison never shows the same model twice.
@@ -102,7 +102,7 @@ async function chat(request: Request, env: Env): Promise<Response> {
           'cache-control': 'no-store',
           'x-model': model,
           'x-used': String(used),
-          'x-limit': env.DAILY_LIMIT,
+          'x-limit': env.MESSAGE_LIMIT,
         },
       })
     } catch (e) {

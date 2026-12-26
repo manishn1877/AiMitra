@@ -11,6 +11,9 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://aimitra-web.manishn1877.workers.dev
     defaults:
       run:
         working-directory: web

@@ -94,7 +94,7 @@ export function Settings({ db, session, theme, setTheme, usage, download }: {
         <option value="light">Light</option>
       </select>
       <h3>Usage</h3>
-      <p>{usage || 'Your count appears after your next message.'}</p>
+      <p>{usage || 'Each account has 50 messages in total. Your count appears after your next message.'}</p>
       <h3>Your data</h3>
       <button className="outline" onClick={download}>Download my chats</button>
       <h3>Account</h3>

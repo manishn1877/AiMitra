@@ -6,6 +6,7 @@ create table auth.users (id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
 grant usage on schema auth, public to anon, authenticated;
 \i migrations/0001_chat.sql
+\i migrations/0002_total_limit.sql
 insert into auth.users values ('00000000-0000-0000-0000-00000000000a'), ('00000000-0000-0000-0000-00000000000b');
 
 set role authenticated;
@@ -37,6 +38,11 @@ begin
   assert public.count_message() = 1 and public.count_message() = 2, 'counter';
 end $$;
 
+reset role;
+-- Messages from earlier days still count towards the limit.
+insert into public.usage_daily values ('00000000-0000-0000-0000-00000000000a', '2000-01-01', 40);
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000a';
+do $$ begin assert public.count_message() = 41, 'total count'; end $$;
 reset role; set role anon;
 do $$ begin
   begin perform public.count_message(); raise exception 'anon can count'; exception when insufficient_privilege then null; end;

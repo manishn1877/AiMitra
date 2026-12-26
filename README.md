@@ -22,6 +22,11 @@ A lighter, chat-only version for the browser lives in [`web/`](web/README.md). I
 with Supabase for sign-in and saved chats. Unlike the desktop app, it **does need an account**, and messages
 are processed in the cloud by Cloudflare Workers AI.
 
+- Sign in with email, or with Google or GitHub once they are switched on ([setup](web/README.md#google-and-github-sign-in))
+- Each account has 50 messages in total
+- Saved chats, custom instructions, model comparison, dark and light themes, chat export
+- Deploys automatically from `main` with the [Deploy web](.github/workflows/deploy-web.yml) workflow
+
 **Open it: <https://aimitra-web.manishn1877.workers.dev>**
 
 ## Why AiMitra
