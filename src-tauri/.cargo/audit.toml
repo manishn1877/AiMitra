@@ -1,0 +1,8 @@
+# Exceptions for `cargo audit`. Each one needs a reason, and should be removed when it no longer holds.
+[advisories]
+ignore = [
+  # zbus 4.4.0: in Cargo.lock only as an unused optional dependency of keyring 3 (through secret-service).
+  # `cargo tree --target all` shows it is not compiled. The zbus that Linux builds use is 5.19.1, which is patched.
+  # Recheck when keyring is upgraded or its features change.
+  "RUSTSEC-2026-0724",
+]
